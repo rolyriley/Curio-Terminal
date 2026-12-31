@@ -4,6 +4,7 @@ import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { settingsStore, updateSettings } from '../../services/settings.js';
 import { vaultActions } from '../../store/vaultStore.js';
 import { MessageBubble } from './MessageBubble.jsx';
+import { IMAGE_ACCEPT, MAX_IMAGES_PER_MESSAGE, fileToImageAttachment } from '../../lib/imageAttach.js';
 
 const QUICK_CHIPS = [
   { label: '🔍 Audit Curios', prompt: 'Read my Curios and check their factual accuracy, formulas, and traps from first principles.', send: true },
@@ -20,32 +21,103 @@ export function HertaDock() {
   const model = useStore(settingsStore, (s) => s.geminiModel);
 
   const [draft, setDraft] = useState('');
+  const [attachments, setAttachments] = useState([]);
+  const [dragging, setDragging] = useState(false);
   const feedRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     const el = feedRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  const addImageFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return;
+
+    const remaining = Math.max(0, MAX_IMAGES_PER_MESSAGE - attachments.length);
+    if (remaining === 0) {
+      vaultActions.toast(`Maximum ${MAX_IMAGES_PER_MESSAGE} images per message.`, 'warn');
+      return;
+    }
+    const chosen = files.slice(0, remaining);
+    if (files.length > remaining) {
+      vaultActions.toast(`Only attaching the first ${remaining} image(s) (max ${MAX_IMAGES_PER_MESSAGE} per message).`, 'warn');
+    }
+
+    const loaded = [];
+    for (const file of chosen) {
+      try {
+        loaded.push(await fileToImageAttachment(file));
+      } catch (err) {
+        vaultActions.toast(err?.message || 'Could not attach image.', 'error');
+      }
+    }
+    if (loaded.length > 0) {
+      setAttachments((prev) => [...prev, ...loaded].slice(0, MAX_IMAGES_PER_MESSAGE));
+    }
+  };
+
+  const removeAttachment = (id) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
+  };
+
   const submit = () => {
-    if (!draft.trim() || isStreaming) return;
+    if ((!draft.trim() && attachments.length === 0) || isStreaming) return;
     const text = draft;
+    const imgs = attachments;
     setDraft('');
-    hertaActions.sendMessage(text);
+    setAttachments([]);
+    hertaActions.sendMessage(text, { images: imgs });
   };
 
   const handleChip = (chip) => {
     if (chip.send) {
-      hertaActions.sendMessage(chip.prompt);
+      const imgs = attachments;
+      if (imgs.length > 0) setAttachments([]);
+      hertaActions.sendMessage(chip.prompt, imgs.length > 0 ? { images: imgs } : undefined);
     } else {
       setDraft(chip.prompt);
       inputRef.current?.focus();
     }
   };
 
+  const handlePaste = (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imageFiles = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (imageFiles.length === 0) return;
+    if (!e.clipboardData?.getData('text/plain')) e.preventDefault();
+    addImageFiles(imageFiles);
+  };
+
+  const handleDragOver = (e) => {
+    if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    setDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    if (e.dataTransfer?.files?.length) addImageFiles(e.dataTransfer.files);
+  };
+
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div
+      className="relative flex flex-col h-full overflow-hidden"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       {/* Header */}
       <div className="p-3 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -61,7 +133,15 @@ export function HertaDock() {
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button type="button" onClick={() => hertaActions.clearChat()} title="Clear conversation" className="btn !px-2 !py-1 !text-[10px] cursor-pointer">
+          <button
+            type="button"
+            onClick={() => {
+              setAttachments([]);
+              hertaActions.clearChat();
+            }}
+            title="Clear conversation"
+            className="btn !px-2 !py-1 !text-[10px] cursor-pointer"
+          >
             Clear
           </button>
           <button type="button" onClick={() => updateSettings({ ui: { dockOpen: false } })} className="btn !px-2 !py-1 xl:hidden cursor-pointer">
@@ -103,19 +183,68 @@ export function HertaDock() {
           ))}
         </div>
 
+        {attachments.length > 0 && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {attachments.map((img) => (
+                <div key={img.id} className="relative group">
+                  <img
+                    src={img.dataUrl}
+                    alt={img.name}
+                    className="w-14 h-14 object-cover rounded-lg border border-cyan-500/45 bg-void"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(img.id)}
+                    aria-label={`Remove ${img.name}`}
+                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[9px] leading-none flex items-center justify-center border border-void cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="text-[9px] font-mono text-cyan-300/80">
+              {attachments.length}/{MAX_IMAGES_PER_MESSAGE} attached — paste or drop more
+            </div>
+          </div>
+        )}
+
         <div className="flex gap-1.5 items-end">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={IMAGE_ACCEPT}
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              addImageFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            disabled={isStreaming || attachments.length >= MAX_IMAGES_PER_MESSAGE}
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach image(s) (or paste / drag & drop)"
+            aria-label="Attach image(s)"
+            className="btn !py-2.5 !px-2.5 shrink-0 cursor-pointer"
+          >
+            📎
+          </button>
           <textarea
             ref={inputRef}
             rows={2}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={handlePaste}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 submit();
               }
             }}
-            placeholder="Pitch something interesting to The Herta... (Enter to send)"
+            placeholder="Ask The Herta or paste/drop an image... (Enter to send)"
             className="input-hud flex-1 !py-2 !text-xs resize-none"
           />
           {isStreaming ? (
@@ -123,12 +252,21 @@ export function HertaDock() {
               Stop
             </button>
           ) : (
-            <button type="button" disabled={!draft.trim()} onClick={submit} className="btn btn-primary !py-2.5 !px-3 cursor-pointer">
+            <button type="button" disabled={!draft.trim() && attachments.length === 0} onClick={submit} className="btn btn-primary !py-2.5 !px-3 cursor-pointer">
               Send
             </button>
           )}
         </div>
       </div>
+
+      {dragging && (
+        <div className="absolute inset-0 z-20 bg-violet-950/75 backdrop-blur-sm border-2 border-dashed border-cyan-400 flex items-center justify-center pointer-events-none">
+          <div className="text-center space-y-1 px-4">
+            <div className="text-sm font-extrabold font-mono text-cyan-200 text-glow-cyan">DROP IMAGE FOR THE HERTA</div>
+            <div className="text-[10px] font-mono text-violet-200">PNG • JPG • WebP • GIF • HEIC • BMP (max {MAX_IMAGES_PER_MESSAGE})</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

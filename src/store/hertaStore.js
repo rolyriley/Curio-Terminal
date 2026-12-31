@@ -4,6 +4,7 @@ import { settingsStore, DEFAULT_GEMINI_MODEL } from '../services/settings.js';
 import { buildHertaSystemPrompt } from '../services/herta/persona.js';
 import { getActiveUiCurio } from '../services/herta/curioQuery.js';
 import { streamHertaTurn } from '../services/herta/client.js';
+import { normalizeImageUrls, buildMultimodalUserInput } from '../lib/imageAttach.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
 
@@ -68,9 +69,10 @@ export const hertaActions = {
     }));
   },
 
-  async sendMessage(rawText, { imageDataUrl = null, metadataText = null } = {}) {
+  async sendMessage(rawText, { imageDataUrl = null, images = [], metadataText = null } = {}) {
     const text = String(rawText || '').trim();
-    if (!text && !imageDataUrl) return;
+    const imageUrls = normalizeImageUrls({ imageDataUrl, images });
+    if (!text && imageUrls.length === 0) return;
     if (hertaStore.getState().isStreaming) return;
 
     const { geminiApiKey, geminiModel } = settingsStore.getState();
@@ -79,7 +81,8 @@ export const hertaActions = {
       id: uid('u'),
       role: 'user',
       text,
-      imageUrl: imageDataUrl || null,
+      imageUrl: imageUrls[0] || null,
+      imageUrls,
       toolCalls: [],
       streaming: false,
       error: null,
@@ -101,13 +104,7 @@ export const hertaActions = {
       return;
     }
 
-    const userInput = [];
-    if (metadataText) userInput.push({ type: 'text', text: metadataText });
-    if (text) userInput.push({ type: 'text', text });
-    if (imageDataUrl) {
-      const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(imageDataUrl);
-      if (match) userInput.push({ type: 'image', mime_type: match[1], data: match[2] });
-    }
+    const userInput = buildMultimodalUserInput({ text, metadataText, imageUrls });
 
     const vs = vaultStore.getState();
     const activeRef = getActiveUiCurio(vs);
@@ -147,19 +144,26 @@ export const hertaActions = {
           ...m,
           toolCalls: [...m.toolCalls, { ...tc, status: 'running', response: null }],
         })),
-        onToolEnd: ({ id, response, attachment }) => patchBot((m) => ({
-          ...m,
-          imageUrl: attachment?.dataUrl || m.imageUrl || null,
-          toolCalls: m.toolCalls.map((tc) =>
-            tc.id === id
-              ? {
-                ...tc,
-                status: response?.status === 'PENDING_USER_CONFIRMATION' ? 'gate' : response?.ok ? 'done' : 'error',
-                response,
-              }
-              : tc,
-          ),
-        })),
+        onToolEnd: ({ id, response, attachment }) => patchBot((m) => {
+          const prevUrls = Array.isArray(m.imageUrls) && m.imageUrls.length > 0
+            ? m.imageUrls
+            : m.imageUrl ? [m.imageUrl] : [];
+          const nextUrls = attachment?.dataUrl ? [...prevUrls, attachment.dataUrl] : prevUrls;
+          return {
+            ...m,
+            imageUrl: attachment?.dataUrl || m.imageUrl || null,
+            imageUrls: nextUrls,
+            toolCalls: m.toolCalls.map((tc) =>
+              tc.id === id
+                ? {
+                  ...tc,
+                  status: response?.status === 'PENDING_USER_CONFIRMATION' ? 'gate' : response?.ok ? 'done' : 'error',
+                  response,
+                }
+                : tc,
+            ),
+          };
+        }),
       });
 
       patchBot((m) => ({ ...m, streaming: false, text: m.text || (m.toolCalls.length > 0 ? 'Evidently, handled.' : '') }));

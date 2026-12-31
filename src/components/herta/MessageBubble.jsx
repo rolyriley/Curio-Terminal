@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ToolCallLog } from './ToolCallLog.jsx';
 
 function renderInline(text) {
@@ -42,7 +42,12 @@ function SafeMarkdown({ text }) {
 }
 
 export function MessageBubble({ msg }) {
+  const [zoomUrl, setZoomUrl] = useState(null);
   const isUser = msg.role === 'user';
+  const imgs = Array.isArray(msg.imageUrls) && msg.imageUrls.length > 0
+    ? msg.imageUrls
+    : msg.imageUrl ? [msg.imageUrl] : [];
+
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
       <div className="text-[9px] font-mono uppercase tracking-wider text-slate-500 mb-0.5 px-1">
@@ -55,12 +60,26 @@ export function MessageBubble({ msg }) {
             : 'bg-void/85 border-slate-800 text-slate-200'
         }`}
       >
-        {msg.imageUrl && (
+        {imgs.length === 1 && (
           <img
-            src={msg.imageUrl}
-            alt="3D Lab capture"
-            className="rounded-lg border border-cyan-500/35 mb-2 max-h-40 w-full object-contain bg-void"
+            src={imgs[0]}
+            alt={isUser ? 'Attached image' : '3D Lab capture'}
+            onClick={() => setZoomUrl(imgs[0])}
+            className="rounded-lg border border-cyan-500/35 mb-2 max-h-48 w-full object-contain bg-void cursor-zoom-in"
           />
+        )}
+        {imgs.length > 1 && (
+          <div className="grid grid-cols-2 gap-1.5 mb-2">
+            {imgs.map((src, i) => (
+              <img
+                key={`${msg.id}-img-${i}`}
+                src={src}
+                alt={isUser ? `Attached image ${i + 1}` : `Capture ${i + 1}`}
+                onClick={() => setZoomUrl(src)}
+                className="rounded-lg border border-cyan-500/35 h-24 w-full object-cover bg-void cursor-zoom-in"
+              />
+            ))}
+          </div>
         )}
         {msg.text && <SafeMarkdown text={msg.text} />}
         {msg.streaming && !msg.text && (
@@ -76,6 +95,27 @@ export function MessageBubble({ msg }) {
         )}
         <ToolCallLog calls={msg.toolCalls} />
       </div>
+
+      {zoomUrl && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setZoomUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setZoomUrl(null)}
+            aria-label="Close image preview"
+            className="fixed top-4 right-4 btn !px-3 !py-1.5 cursor-pointer"
+          >
+            ✕
+          </button>
+          <img
+            src={zoomUrl}
+            alt="Full size preview"
+            className="max-w-full max-h-[90vh] rounded-xl border border-cyan-500/45 shadow-2xl object-contain bg-void"
+          />
+        </div>
+      )}
     </div>
   );
 }
