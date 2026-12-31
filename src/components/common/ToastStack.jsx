@@ -3,10 +3,10 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 
 const STYLES = {
-  success: 'bg-emerald-950/95 border-emerald-500/45 text-emerald-200',
-  error: 'bg-rose-950/95 border-rose-500/45 text-rose-200',
-  warn: 'bg-[#1a1508]/95 border-[#f5c451]/45 text-[#f5c451]',
-  info: 'bg-abyss/95 border-cyan-400/40 text-cyan-100',
+  success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+  error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+  warn: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
+  info: 'bg-abyss/95 border-violet-500/45 text-violet-100',
 };
 
 export function ToastStack() {
@@ -20,7 +20,7 @@ export function ToastStack() {
           key={t.id}
           type="button"
           onClick={() => vaultActions.dismissToast(t.id)}
-          className={`pointer-events-auto text-left px-3 py-2 rounded-md border text-[11px] font-mono shadow-lg backdrop-blur-md animate-in cursor-pointer ${STYLES[t.type] || STYLES.info}`}
+          className={`pointer-events-auto text-left px-3.5 py-2.5 rounded-xl border text-xs font-mono shadow-2xl backdrop-blur-md animate-in cursor-pointer ${STYLES[t.type] || STYLES.info}`}
         >
           {t.message}
         </button>

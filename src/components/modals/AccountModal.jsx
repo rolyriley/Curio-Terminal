@@ -58,17 +58,17 @@ export function AccountModal() {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={close}>
-      <div className="glass-strong hud-corners rounded-lg w-full max-w-md p-5 space-y-4 animate-in" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-2 border-b border-slate-400/15 pb-3">
+      <div className="glass-strong hud-corners rounded-2xl w-full max-w-md p-5 space-y-4 animate-in" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
             <span className="hud-label">Firebase Sync</span>
-            <h2 className="text-base font-bold text-white">Cloud Account</h2>
+            <h2 className="text-lg font-extrabold text-white">Cloud Account</h2>
           </div>
           <button type="button" onClick={close} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
         </div>
 
-        <div className="p-3.5 rounded-md bg-void border border-slate-400/15 space-y-1.5">
-          <span className={`inline-block px-2 py-0.5 rounded-sm text-[10px] font-mono tracking-wider border ${badge[1]}`}>{badge[0]}</span>
+        <div className="p-3.5 rounded-xl bg-void border border-slate-800 space-y-1.5">
+          <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-mono border ${badge[1]}`}>{badge[0]}</span>
           <p className="text-xs text-slate-300">
             {!configured
               ? 'Firebase config unavailable — running in local session.'
@@ -78,7 +78,7 @@ export function AccountModal() {
                   ? 'Auto-saving to cloud (Guest). Create an account below to keep your Vault across devices.'
                   : 'Sign in to load your synced Vault.'}
           </p>
-          <p className="text-[10px] font-mono tabular-nums text-slate-500 break-all">UID: {user ? user.uid : '—'}</p>
+          <p className="text-[10px] font-mono text-slate-500 break-all">UID: {user ? user.uid : '—'}</p>
         </div>
 
         {configured && user?.email && (
@@ -89,18 +89,18 @@ export function AccountModal() {
 
         {configured && (!user || !user.email) && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-0.5 bg-void p-0.5 rounded-md border border-slate-400/15">
+            <div className="grid grid-cols-2 gap-1 bg-void p-1 rounded-xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => { setMode('signin'); setErrMsg(''); }}
-                className={`py-1.5 rounded-sm text-xs font-mono cursor-pointer ${mode === 'signin' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}
+                className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${mode === 'signin' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}
               >
                 Sign In
               </button>
               <button
                 type="button"
                 onClick={() => { setMode('signup'); setErrMsg(''); }}
-                className={`py-1.5 rounded-sm text-xs font-mono cursor-pointer ${mode === 'signup' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}
+                className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${mode === 'signup' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}
               >
                 Create Account
               </button>
@@ -113,7 +113,7 @@ export function AccountModal() {
             <form onSubmit={handleSubmit} className="space-y-2.5">
               <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" className="input-hud" />
               <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (6+ chars)" className="input-hud" />
-              {errMsg && <p className="text-xs font-mono text-rose-300 bg-rose-950/40 border border-rose-500/40 rounded-md p-2">{errMsg}</p>}
+              {errMsg && <p className="text-xs font-mono text-rose-300 bg-rose-950/40 border border-rose-500/40 rounded-lg p-2">{errMsg}</p>}
               <button type="submit" disabled={busy} className="btn btn-primary w-full !py-2 cursor-pointer">
                 {busy ? 'Authenticating...' : mode === 'signin' ? 'Sign In & Sync' : 'Create Synced Account'}
               </button>

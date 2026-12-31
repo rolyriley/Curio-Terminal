@@ -115,11 +115,11 @@ export function ForgeView({ savedModels = [] }) {
 
   return (
     <div className="h-full overflow-y-auto p-4 max-w-4xl mx-auto">
-      <form onSubmit={handleSubmit} className="glass hud-corners rounded-lg p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-400/15 pb-3">
+      <form onSubmit={handleSubmit} className="glass hud-corners rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
             <span className="hud-label">{editingId ? 'Edit Mode' : 'Curio Synthesizer'}</span>
-            <h2 className="text-lg font-bold text-white">{editingId ? `Edit Curio: ${title}` : 'Forge New Curio'}</h2>
+            <h2 className="text-xl font-extrabold text-white">{editingId ? `Edit Curio: ${title}` : 'Forge New Curio'}</h2>
           </div>
           {editingId && (
             <button type="button" onClick={() => vaultActions.cancelForgeEdit()} className="btn cursor-pointer">
@@ -135,12 +135,12 @@ export function ForgeView({ savedModels = [] }) {
               key={key}
               type="button"
               onClick={() => { setTemplate(key); if (!editingId) setDrillable(t.defaultDrillable); }}
-              className={`p-3 rounded-md border text-left transition-colors cursor-pointer ${
-                template === key ? 'chip-active' : 'bg-void border-slate-400/15 text-slate-300 hover:border-slate-400/35'
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                template === key ? 'bg-violet-500/20 border-violet-400/65 text-white' : 'bg-void border-slate-800 text-slate-300 hover:border-slate-600'
               }`}
             >
-              <div className="text-xs font-bold">{t.icon} {t.name}</div>
-              <div className="text-[10px] font-mono text-slate-500 mt-0.5">{t.defaultDrillable ? 'Drillable default' : 'Archive default'}</div>
+              <div className="text-sm font-bold">{t.icon} {t.name}</div>
+              <div className="text-[10px] font-mono text-slate-400 mt-0.5">{t.defaultDrillable ? 'Drillable default' : 'Archive default'}</div>
             </button>
           ))}
         </div>
@@ -161,7 +161,7 @@ export function ForgeView({ savedModels = [] }) {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="hud-label">Sector / Vault</label>
-            <button type="button" onClick={() => setShowInlineSec((v) => !v)} className="text-[10px] font-mono text-[#00f0ff] hover:underline cursor-pointer">
+            <button type="button" onClick={() => setShowInlineSec((v) => !v)} className="text-[10px] font-mono text-cyan-300 hover:underline cursor-pointer">
               {showInlineSec ? 'Hide Creator' : '+ New Sector'}
             </button>
           </div>
@@ -170,7 +170,7 @@ export function ForgeView({ savedModels = [] }) {
             {sectors.map((s) => <option key={s.id} value={s.id}>{s.icon} {s.name}</option>)}
           </select>
           {showInlineSec && (
-            <div className="p-2.5 rounded-md bg-void border border-slate-400/20 flex flex-wrap gap-2 items-center animate-in">
+            <div className="p-2.5 rounded-xl bg-void border border-violet-500/35 flex flex-wrap gap-2 items-center animate-in">
               <input value={newSecIcon} onChange={(e) => setNewSecIcon(e.target.value)} className="input-hud !w-12 text-center" maxLength={2} />
               <input value={newSecName} onChange={(e) => setNewSecName(e.target.value)} placeholder="New subject or project..." className="input-hud flex-1 min-w-36" />
               <select value={newSecColor} onChange={(e) => setNewSecColor(e.target.value)} className="input-hud !w-28">
@@ -189,7 +189,7 @@ export function ForgeView({ savedModels = [] }) {
         </div>
 
         <div>
-          <label className="hud-label !text-[#00f0ff] block mb-1">{tpl.specLabel} *</label>
+          <label className="hud-label !text-cyan-300 block mb-1">{tpl.specLabel} *</label>
           <textarea ref={specRef} data-field="spec" required rows={3} value={examSpec} onFocus={(e) => { activeInputRef.current = e.target; }} onChange={(e) => setExamSpec(e.target.value)} placeholder={tpl.specPlaceholder} className="input-hud font-mono" />
         </div>
 
@@ -204,7 +204,7 @@ export function ForgeView({ savedModels = [] }) {
             <input value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="electronics, cad, formula" className="input-hud font-mono" />
           </div>
           <div>
-            <label className="hud-label !text-[#00f0ff] block mb-1">Linked 3D Model (optional)</label>
+            <label className="hud-label !text-cyan-300 block mb-1">Linked 3D Model (optional)</label>
             <select
               value={modelRef?.id || ''}
               onChange={(e) => {
@@ -229,7 +229,7 @@ export function ForgeView({ savedModels = [] }) {
 
         <div>
           <label className="hud-label block mb-1.5">Related Curios (bidirectional links)</label>
-          <div className="flex flex-wrap gap-1.5 p-2.5 rounded-md bg-void border border-slate-400/15 max-h-28 overflow-y-auto">
+          <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-void border border-slate-800 max-h-28 overflow-y-auto">
             {others.length === 0 ? (
               <span className="text-[11px] font-mono text-slate-500">Forge more Curios to link them here, or type [[Title]] above.</span>
             ) : others.map((c) => {
@@ -239,7 +239,7 @@ export function ForgeView({ savedModels = [] }) {
                   key={c.id}
                   type="button"
                   onClick={() => setLinkedIds((ids) => (ids.includes(c.id) ? ids.filter((x) => x !== c.id) : [...ids, c.id]))}
-                  className={`px-2 py-1 rounded-sm font-mono text-[11px] border cursor-pointer ${picked ? 'chip-active' : 'bg-abyss border-slate-400/15 text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-1 rounded-lg font-mono text-[11px] border cursor-pointer ${picked ? 'chip-active' : 'bg-abyss border-slate-800 text-slate-400 hover:text-white'}`}
                 >
                   {picked ? '✓ ' : '+ '}{c.title}
                 </button>
@@ -248,7 +248,7 @@ export function ForgeView({ savedModels = [] }) {
           </div>
         </div>
 
-        <button type="submit" className="btn btn-primary w-full !py-2.5 text-xs font-bold tracking-wider uppercase cursor-pointer">
+        <button type="submit" className="btn btn-primary w-full !py-2.5 text-sm glow-violet cursor-pointer">
           {editingId ? 'Save Changes' : '+ Forge Curio (+25 XP)'}
         </button>
       </form>

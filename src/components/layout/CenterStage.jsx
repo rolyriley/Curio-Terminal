@@ -39,21 +39,19 @@ export function CenterStage() {
         key={t.id}
         type="button"
         onClick={() => vaultActions.setCenterTab(t.id)}
-        className={`h-full px-2.5 text-[11px] font-mono tracking-wide flex items-center gap-1.5 shrink-0 border-b-2 transition-colors cursor-pointer ${
+        className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 shrink-0 border transition-all cursor-pointer ${
           active
-            ? 'border-[#00f0ff] text-white bg-cyan-500/[0.05]'
-            : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.03]'
+            ? 'bg-gradient-to-r from-violet-600/30 to-cyan-500/20 text-white border-violet-400/55 shadow-[0_0_16px_-6px_rgba(139,92,246,0.7)]'
+            : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/5'
         }`}
       >
-        <span className={active ? 'text-[#00f0ff]' : 'opacity-65'}>{t.icon}</span>
+        <span className={active ? 'text-cyan-300' : 'opacity-70'}>{t.icon}</span>
         <span>{label}</span>
         {badge !== null && (
-          <span className={`px-1 py-0.2 rounded-sm text-[9px] font-mono tabular-nums border ${
+          <span className={`px-1.5 py-0.2 rounded text-[10px] ${
             t.id === 'repair' && badge > 0
-              ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
-              : active
-                ? 'bg-cyan-500/12 text-cyan-200 border-cyan-400/35'
-                : 'bg-void text-slate-400 border-slate-400/15'
+              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+              : 'bg-void/80 text-slate-400 border border-slate-800'
           }`}>
             {badge}
           </span>
@@ -63,13 +61,13 @@ export function CenterStage() {
   };
 
   return (
-    <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden bg-void">
-      <nav className="h-10 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-slate-400/15 bg-abyss/90 backdrop-blur-sm overflow-x-auto">
-        <div className="flex items-center gap-0.5 h-full shrink-0">
+    <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+      <nav className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-violet-500/15 bg-void/60 backdrop-blur-sm overflow-x-auto">
+        <div className="flex items-center gap-1 shrink-0">
           {COMMAND_TABS.map((t) => renderTabBtn(t))}
         </div>
-        <div className="h-4 w-px bg-slate-400/15 shrink-0" />
-        <div className="flex items-center gap-0.5 h-full shrink-0">
+        <div className="h-4 w-px bg-slate-800 shrink-0" />
+        <div className="flex items-center gap-1 shrink-0">
           {OPS_TABS.map((t) => renderTabBtn(
             t,
             t.id === 'vault' ? curios.length : t.id === 'repair' ? corruptedCount : null,
@@ -77,7 +75,7 @@ export function CenterStage() {
         </div>
       </nav>
 
-      <div className="flex-1 min-h-0 overflow-hidden relative hud-corners">
+      <div className="flex-1 min-h-0 overflow-hidden relative">
         {centerTab === 'graph' && <KnowledgeGraphView onOpenModel={labActions.openModelForCurio} />}
         {centerTab === 'lab' && <HologramLabView />}
         {centerTab === 'telemetry' && <TelemetryView />}

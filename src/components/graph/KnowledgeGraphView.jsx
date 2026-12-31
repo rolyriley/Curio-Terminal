@@ -12,8 +12,8 @@ const DEFAULT_OPTS = {
 
 const getRadius = (n) => {
   if (n.type === 'sector') return 11 + Math.min((n.degree || 0) * 1.0, 9);
-  if (n.type === 'model') return 9.5;
-  if (n.type === 'tag') return 5;
+  if (n.type === 'model') return 9;
+  if (n.type === 'tag') return 5.5;
   if (n.type === 'ghost') return 6;
   return 7 + Math.min((n.degree || 0) * 1.0, 8);
 };
@@ -124,20 +124,18 @@ export function KnowledgeGraphView({ onOpenModel }) {
     const matchesSearch = Boolean(q && node.label.toLowerCase().includes(q));
     const isHertaHit = highlightSet.has(node.id);
     const isWireSrc = wireSourceId === node.id;
-    const isHover = hoverId === node.id;
     const isDimmed = (neighborSet && !neighborSet.has(node.id))
       || (q && !matchesSearch)
       || (highlightSet.size > 0 && !isHertaHit && !q);
 
     ctx.save();
-    ctx.globalAlpha = isDimmed ? 0.14 : 1;
+    ctx.globalAlpha = isDimmed ? 0.15 : 1;
 
-    if (isHertaHit || matchesSearch || isWireSrc || isHover) {
+    if (isHertaHit || matchesSearch || isWireSrc || hoverId === node.id) {
       ctx.beginPath();
-      ctx.arc(node.x, node.y, r + 4.5, 0, Math.PI * 2);
-      ctx.strokeStyle = isHertaHit ? 'rgba(245,196,81,0.75)' : isWireSrc || matchesSearch ? 'rgba(0,240,255,0.85)' : 'rgba(139,92,246,0.65)';
-      ctx.lineWidth = Math.max(0.8, 1.4 / Math.sqrt(Math.max(0.6, globalScale)));
-      ctx.stroke();
+      ctx.arc(node.x, node.y, r + 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = isHertaHit ? 'rgba(234,179,8,0.28)' : isWireSrc ? 'rgba(34,211,238,0.35)' : 'rgba(139,92,246,0.26)';
+      ctx.fill();
     }
 
     if (node.type === 'tag') {
@@ -146,58 +144,56 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.rotate(Math.PI / 4);
       ctx.fillStyle = node.color;
       ctx.fillRect(-r, -r, r * 2, r * 2);
-      ctx.strokeStyle = '#06070b';
-      ctx.lineWidth = 1.2 / Math.max(0.6, globalScale);
+      ctx.strokeStyle = '#09090f';
+      ctx.lineWidth = 1.2 / globalScale;
       ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.restore();
     } else if (node.type === 'ghost') {
       ctx.beginPath();
-      ctx.setLineDash([2.5, 2.5]);
+      ctx.setLineDash([3, 3]);
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = '#0c0e16';
+      ctx.fillStyle = 'rgba(18,18,31,0.9)';
       ctx.fill();
-      ctx.strokeStyle = isHover ? '#00f0ff' : '#64748b';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = hoverId === node.id ? '#c084fc' : '#94a3b8';
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (node.type === 'model') {
       drawHexagon(ctx, node.x, node.y, r);
-      ctx.fillStyle = 'rgba(0,240,255,0.16)';
+      ctx.fillStyle = 'rgba(34,211,238,0.2)';
       ctx.fill();
-      ctx.strokeStyle = '#00f0ff';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.8;
       ctx.stroke();
-      ctx.fillStyle = '#cffafe';
-      ctx.font = '700 6px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#a5f3fc';
+      ctx.font = `700 ${Math.max(5, 7)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('3D', node.x, node.y + 0.4);
+      ctx.fillText('3D', node.x, node.y + 0.5);
     } else {
       ctx.beginPath();
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = node.type === 'sector' ? '#0c0e16' : node.color;
+      ctx.fillStyle = node.type === 'sector' ? '#12121f' : node.color;
       ctx.fill();
-      ctx.lineWidth = node.type === 'sector' ? 2 : 1.5;
-      ctx.strokeStyle = isHertaHit ? '#f5c451' : (node.type === 'sector' ? node.color : (node.ringColor || '#06070b'));
+      ctx.lineWidth = node.type === 'sector' ? 2.4 : 1.8;
+      ctx.strokeStyle = isHertaHit ? '#eab308' : (node.type === 'sector' ? node.color : (node.ringColor || '#09090f'));
       ctx.stroke();
       if (node.hasModel) {
         ctx.beginPath();
-        ctx.arc(node.x + r * 0.72, node.y - r * 0.72, 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = '#00f0ff';
+        ctx.arc(node.x + r * 0.72, node.y - r * 0.72, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#22d3ee';
         ctx.fill();
-        ctx.strokeStyle = '#06070b';
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
       }
     }
 
+    const isHover = hoverId === node.id;
+    const isTag = node.type === 'tag';
     const showThisLabel = opts.showLabels && (!isDimmed || isHover)
-      && (node.type === 'tag' ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.58 || node.type === 'sector' || matchesSearch || isHertaHit);
+      && (isTag ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.6 || node.type === 'sector' || matchesSearch || isHertaHit);
 
     if (showThisLabel) {
       const sqrtScale = Math.sqrt(Math.max(0.55, globalScale));
-      const isTag = node.type === 'tag';
-      const fontSize = Math.max(isTag ? 6.5 : 8, (isTag ? 8.8 : 10.5) / sqrtScale);
+      const fontSize = Math.max(isTag ? 6.5 : 8, (isTag ? 9 : 10.5) / sqrtScale);
       const fontFamily = node.type === 'sector' || isTag || node.type === 'model' ? '"JetBrains Mono", monospace' : '"Inter", sans-serif';
       const weight = node.type === 'sector' ? '600' : '500';
       const maxChars = isTag ? 18 : 26;
@@ -210,32 +206,22 @@ export function KnowledgeGraphView({ onOpenModel }) {
       const pillH = fontSize + padY * 2;
       const pillY = node.y + r + Math.max(2.5, 4 / sqrtScale);
 
-      drawRoundedRect(ctx, node.x - pillW / 2, pillY, pillW, pillH, Math.max(2, 3 / sqrtScale));
-      ctx.fillStyle = isTag ? 'rgba(6, 7, 11, 0.86)' : 'rgba(6, 7, 11, 0.90)';
+      drawRoundedRect(ctx, node.x - pillW / 2, pillY, pillW, pillH, Math.max(2, 3.5 / sqrtScale));
+      ctx.fillStyle = 'rgba(9, 9, 15, 0.88)';
       ctx.fill();
       ctx.lineWidth = Math.max(0.5, 0.8 / sqrtScale);
       ctx.strokeStyle = isHertaHit
-        ? 'rgba(245,196,81,0.75)'
+        ? 'rgba(234,179,8,0.72)'
         : matchesSearch
-          ? 'rgba(0,240,255,0.75)'
+          ? 'rgba(34,211,238,0.72)'
           : isTag
-            ? 'rgba(45,212,191,0.28)'
-            : node.type === 'model'
-              ? 'rgba(0,240,255,0.35)'
-              : 'rgba(148,163,184,0.24)';
+            ? 'rgba(45,212,191,0.32)'
+            : 'rgba(139,92,246,0.30)';
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isHertaHit
-        ? '#f5c451'
-        : matchesSearch
-          ? '#00f0ff'
-          : isTag
-            ? '#5eead4'
-            : node.type === 'ghost'
-              ? '#94a3b8'
-              : '#e2e8f0';
+      ctx.fillStyle = isHertaHit ? '#fde047' : matchesSearch ? '#22d3ee' : isTag ? '#5eead4' : node.type === 'ghost' ? '#94a3b8' : '#e2e8f0';
       ctx.fillText(label, node.x, pillY + pillH / 2 + 0.3);
     }
     ctx.restore();
@@ -252,8 +238,9 @@ export function KnowledgeGraphView({ onOpenModel }) {
     if (!node) return;
     if (wireMode) {
       if (node.type !== 'curio') return vaultActions.toast('Wire Mode connects Curio nodes — click a Curio circle.', 'warn');
-      if (!wireSourceId) setWireSourceId(node.id);
-      else {
+      if (!wireSourceId) {
+        setWireSourceId(node.id);
+      } else {
         vaultActions.toggleCurioWireLink(wireSourceId, node.id);
         setWireSourceId(null);
       }
@@ -274,7 +261,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const localRoot = localRootId ? curios.find((c) => c.id === localRootId) : null;
 
   return (
-    <div ref={containerRef} className="relative w-full h-full overflow-hidden hud-tech-grid">
+    <div ref={containerRef} className="relative w-full h-full overflow-hidden bg-void/40">
       {size.width > 0 && size.height > 0 && (
         <ForceGraph2D
           ref={fgRef}
@@ -290,12 +277,12 @@ export function KnowledgeGraphView({ onOpenModel }) {
             const s = idOf(l.source);
             const t = idOf(l.target);
             const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
-            if (l.kind === 'model') return hi ? 'rgba(0,240,255,0.65)' : 'rgba(0,240,255,0.08)';
-            if (l.kind === 'curio' || l.kind === 'wiki') return hi ? 'rgba(139,92,246,0.50)' : 'rgba(139,92,246,0.07)';
-            if (l.kind === 'tag') return hi ? 'rgba(45,212,191,0.24)' : 'rgba(45,212,191,0.04)';
-            return hi ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.04)';
+            if (l.kind === 'model') return hi ? 'rgba(34,211,238,0.75)' : 'rgba(34,211,238,0.08)';
+            if (l.kind === 'curio' || l.kind === 'wiki') return hi ? 'rgba(139,92,246,0.62)' : 'rgba(139,92,246,0.08)';
+            if (l.kind === 'tag') return hi ? 'rgba(45,212,191,0.38)' : 'rgba(45,212,191,0.05)';
+            return hi ? 'rgba(148,163,184,0.30)' : 'rgba(148,163,184,0.05)';
           }}
-          linkWidth={(l) => (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.4 : 0.9)}
+          linkWidth={(l) => (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.6 : 1)}
           linkLineDash={(l) => (l.kind === 'ghost' ? [4, 4] : null)}
           linkDirectionalArrowLength={(l) => (opts.showArrows && l.directed ? 5 : 0)}
           linkDirectionalArrowRelPos={0.82}
@@ -310,7 +297,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Highlight node..."
-            className="input-hud !w-44 !py-1.5 !text-xs backdrop-blur-md"
+            className="input-hud !w-44 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
           />
           <button
             type="button"
@@ -326,15 +313,15 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
           {highlightSet.size > 0 && (
-            <div className="px-2.5 py-1 rounded-md bg-[#130f24]/95 border border-[#f5c451]/55 text-[11px] font-mono tabular-nums text-[#f5c451] flex items-center gap-2">
-              <span>Herta Focus: &ldquo;{highlightQuery}&rdquo; ({highlightSet.size})</span>
+            <div className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 text-[11px] font-mono text-amber-200 flex items-center gap-2">
+              <span>Herta Focus: "{highlightQuery}" ({highlightSet.size})</span>
               <button type="button" onClick={() => vaultActions.clearGraphHighlight()} className="hover:text-white cursor-pointer">✕</button>
             </div>
           )}
           {localRoot && (
-            <div className="px-2.5 py-1 rounded-md bg-panel/95 border border-cyan-400/40 text-[11px] font-mono tabular-nums text-cyan-100 flex items-center gap-2">
+            <div className="px-2.5 py-1 rounded-lg bg-violet-500/20 border border-violet-400/50 text-[11px] font-mono text-violet-100 flex items-center gap-2">
               <span className="truncate max-w-32">Local: {localRoot.title}</span>
-              <button type="button" onClick={() => vaultActions.cycleLocalGraphDepth()} className="underline text-[#00f0ff] cursor-pointer">Depth: {localDepth}</button>
+              <button type="button" onClick={() => vaultActions.cycleLocalGraphDepth()} className="underline cursor-pointer">Depth: {localDepth}</button>
               <button type="button" onClick={() => vaultActions.exitLocalGraph()} className="hover:text-white cursor-pointer">Exit</button>
             </div>
           )}
@@ -343,7 +330,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
       {/* Settings Popover */}
       {showSettings && (
-        <div className="absolute top-14 left-3 glass-strong hud-corners rounded-md p-3 w-56 space-y-2.5 z-10 text-xs font-mono">
+        <div className="absolute top-14 left-3 glass-strong rounded-xl p-3 w-56 space-y-2.5 z-10 text-xs font-mono">
           {[
             ['showSectors', 'Sector Hubs'], ['showTags', '#Tag Diamonds'], ['showModels', '3D Model Nodes'],
             ['showGhosts', 'Ghost [[Links]]'], ['showOrphans', 'Orphan Nodes'], ['showArrows', 'Wiki Arrows'], ['showLabels', 'Node Labels'],
@@ -353,13 +340,13 @@ export function KnowledgeGraphView({ onOpenModel }) {
               <input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />
             </label>
           ))}
-          <div className="pt-2 border-t border-slate-400/15 space-y-2">
+          <div className="pt-2 border-t border-slate-800 space-y-2">
             <label className="block">
-              <div className="flex justify-between text-[10px] tabular-nums text-slate-400"><span>Repulsion</span><span>{opts.repel}</span></div>
+              <div className="flex justify-between text-[10px] text-slate-400"><span>Repulsion</span><span>{opts.repel}</span></div>
               <input type="range" min="80" max="900" value={opts.repel} onChange={(e) => setOpts((o) => ({ ...o, repel: Number(e.target.value) }))} className="w-full" />
             </label>
             <label className="block">
-              <div className="flex justify-between text-[10px] tabular-nums text-slate-400"><span>Link Distance</span><span>{opts.distance}</span></div>
+              <div className="flex justify-between text-[10px] text-slate-400"><span>Link Distance</span><span>{opts.distance}</span></div>
               <input type="range" min="50" max="260" value={opts.distance} onChange={(e) => setOpts((o) => ({ ...o, distance: Number(e.target.value) }))} className="w-full" />
             </label>
           </div>
@@ -368,7 +355,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
       {/* Bottom Stats & Zoom */}
       <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
-        <div className="px-2.5 py-1 rounded-md glass hud-corners text-[10px] font-mono tabular-nums text-slate-300">
+        <div className="px-2.5 py-1 rounded-lg glass text-[10px] font-mono text-slate-300">
           {graphData.nodes.length} nodes • {graphData.links.length} links
         </div>
         <div className="flex items-center gap-1 pointer-events-auto">
@@ -382,7 +369,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       {/* Empty Overlay */}
       {curios.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
-          <div className="glass hud-corners rounded-lg p-6 max-w-sm text-center space-y-3 pointer-events-auto">
+          <div className="glass hud-corners rounded-2xl p-6 max-w-sm text-center space-y-3 pointer-events-auto">
             <span className="hud-label text-cyan-300">Knowledge Graph Empty</span>
             <p className="text-xs text-slate-400">Forge a Curio or import a legacy backup JSON to populate your Simulated Universe node map.</p>
             <div className="flex justify-center gap-2">

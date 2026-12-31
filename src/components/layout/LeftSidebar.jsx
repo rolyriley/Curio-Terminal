@@ -91,19 +91,19 @@ export function LeftSidebar() {
         className="fixed inset-0 bg-black/60 z-30 lg:hidden"
         onClick={() => updateSettings({ ui: { sidebarOpen: false } })}
       />
-      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-68 xl:w-72 shrink-0 flex flex-col border-r border-slate-400/15 bg-abyss/96 lg:bg-abyss/85 backdrop-blur-md h-full overflow-hidden">
+      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-full overflow-hidden">
         {/* Sync & Auth Card */}
-        <div className="p-3 border-b border-slate-400/15 space-y-2">
+        <div className="p-3 border-b border-slate-800/80 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="hud-label">Cloud Link</span>
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">{syncStatus.label}</span>
+            <span className="text-[10px] font-mono text-slate-400">{syncStatus.label}</span>
           </div>
-          <div className="p-2.5 rounded-md bg-void border border-slate-400/15 flex items-center justify-between gap-2 hud-corners">
+          <div className="p-2.5 rounded-xl bg-void/70 border border-slate-800/90 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-200 truncate">
                 {authUser?.email || (authUser ? 'Guest Session' : 'Local / Offline')}
               </div>
-              <div className="text-[10px] font-mono tabular-nums text-slate-500 truncate">
+              <div className="text-[10px] font-mono text-slate-500 truncate">
                 {authUser ? `uid:${authUser.uid.slice(0, 10)}…` : 'Not signed in'}
               </div>
             </div>
@@ -118,21 +118,21 @@ export function LeftSidebar() {
         </div>
 
         {/* Vaults / Sectors */}
-        <div className="p-3 border-b border-slate-400/15 space-y-2 max-h-60 overflow-y-auto">
+        <div className="p-3 border-b border-slate-800/80 space-y-2 max-h-60 overflow-y-auto">
           <div className="flex items-center justify-between">
             <span className="hud-label">Subject Vaults</span>
             <button
               type="button"
               onClick={() => setAdding((v) => !v)}
               title="Add Custom Vault / Sector"
-              className="w-6 h-6 rounded-sm bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/35 text-cyan-200 text-xs font-mono cursor-pointer"
+              className="w-6 h-6 rounded-md bg-violet-500/15 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-xs font-mono cursor-pointer"
             >
               {adding ? '×' : '+'}
             </button>
           </div>
 
           {adding && (
-            <form onSubmit={handleCreateSector} className="p-2 rounded-md bg-void border border-slate-400/20 space-y-2 animate-in">
+            <form onSubmit={handleCreateSector} className="p-2 rounded-xl bg-void/90 border border-violet-500/35 space-y-2 animate-in">
               <div className="flex gap-1.5">
                 <input
                   value={secIcon}
@@ -155,7 +155,7 @@ export function LeftSidebar() {
                       key={k}
                       type="button"
                       onClick={() => setSecColor(k)}
-                      className={`w-4 h-4 rounded-sm border cursor-pointer ${secColor === k ? 'border-white scale-110' : 'border-transparent opacity-70'}`}
+                      className={`w-4 h-4 rounded-full border cursor-pointer ${secColor === k ? 'border-white scale-110' : 'border-transparent opacity-70'}`}
                       style={{ backgroundColor: COLOR_STYLES[k].dot }}
                       title={k}
                     />
@@ -166,16 +166,16 @@ export function LeftSidebar() {
             </form>
           )}
 
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             <button
               type="button"
               onClick={() => vaultActions.setVaultFilter({ vaultSector: 'All' })}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-mono border transition-colors cursor-pointer ${
-                vaultSector === 'All' ? 'chip-active' : 'border-transparent text-slate-300 hover:bg-white/[0.04]'
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors cursor-pointer ${
+                vaultSector === 'All' ? 'chip-active' : 'border-transparent text-slate-300 hover:bg-white/5'
               }`}
             >
               <span>◈ All Vaults</span>
-              <span className="text-[10px] tabular-nums opacity-75">{curios.length}</span>
+              <span className="text-[10px] opacity-70">{curios.length}</span>
             </button>
             {sectors.map((sec) => {
               const st = getSectorStyle(sec.color);
@@ -186,22 +186,22 @@ export function LeftSidebar() {
                   <button
                     type="button"
                     onClick={() => vaultActions.setVaultFilter({ vaultSector: sec.id })}
-                    className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-md text-xs border transition-colors cursor-pointer ${
-                      active ? st.badge : 'border-transparent text-slate-300 hover:bg-white/[0.04]'
+                    className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer ${
+                      active ? st.badge : 'border-transparent text-slate-300 hover:bg-white/5'
                     }`}
                   >
                     <span className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-1.5 h-1.5 rounded-xs shrink-0" style={{ backgroundColor: st.dot }} />
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: st.dot }} />
                       <span className="shrink-0">{sec.icon}</span>
                       <span className="truncate">{sec.name}</span>
                     </span>
-                    <span className="text-[10px] font-mono tabular-nums opacity-75 ml-1">{count}</span>
+                    <span className="text-[10px] font-mono opacity-70 ml-1">{count}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteSector(sec)}
                     title={`Delete ${sec.name}`}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded-sm text-[11px] text-slate-500 hover:text-rose-400 transition-opacity cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded text-[11px] text-slate-500 hover:text-rose-400 transition-opacity cursor-pointer"
                   >
                     ✕
                   </button>
@@ -214,11 +214,11 @@ export function LeftSidebar() {
         {/* Curio Index */}
         <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
           <div className="flex items-center justify-between">
-            <span className="hud-label tabular-nums">Curio Index ({visibleCurios.length})</span>
+            <span className="hud-label">Curio Index ({visibleCurios.length})</span>
             <button
               type="button"
               onClick={() => { vaultActions.cancelForgeEdit(); vaultActions.setCenterTab('forge'); }}
-              className="text-[10px] font-mono px-2 py-0.5 rounded-sm bg-cyan-500/10 text-cyan-300 border border-cyan-400/35 hover:bg-cyan-500/20 cursor-pointer"
+              className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 cursor-pointer"
             >
               + Forge
             </button>
@@ -227,9 +227,9 @@ export function LeftSidebar() {
             value={indexQuery}
             onChange={(e) => setIndexQuery(e.target.value)}
             placeholder="Filter index..."
-            className="input-hud !py-1 !text-xs"
+            className="input-hud !py-1 !text-xs !rounded-lg"
           />
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-0.5 pr-0.5">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5">
             {visibleCurios.length === 0 ? (
               <p className="text-[11px] font-mono text-slate-500 py-3 text-center">No Curios in view.</p>
             ) : (
@@ -240,13 +240,13 @@ export function LeftSidebar() {
                     key={c.id}
                     type="button"
                     onClick={() => vaultActions.setInspectCurioId(c.id)}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left hover:bg-white/[0.04] border border-transparent hover:border-cyan-400/25 transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-white/5 border border-transparent hover:border-violet-500/25 transition-colors cursor-pointer"
                   >
-                    <span className={`w-1.5 h-1.5 rounded-xs shrink-0 ${dot}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
                     <span className="text-xs text-slate-200 truncate flex-1">{c.title}</span>
-                    {c.pinned && <span className="text-[10px] text-[#f5c451]">★</span>}
+                    {c.pinned && <span className="text-[10px] text-amber-400">★</span>}
                     {c.modelRef && (
-                      <span className="text-[9px] font-mono px-1 rounded-sm bg-cyan-500/15 text-[#00f0ff] border border-cyan-400/35">3D</span>
+                      <span className="text-[9px] font-mono px-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">3D</span>
                     )}
                   </button>
                 );
@@ -256,7 +256,7 @@ export function LeftSidebar() {
         </div>
 
         {/* Footer Data Portability */}
-        <div className="p-2.5 border-t border-slate-400/15 grid grid-cols-2 gap-1.5">
+        <div className="p-2.5 border-t border-slate-800/80 grid grid-cols-2 gap-1.5">
           <button type="button" onClick={handleExport} className="btn !py-1.5 !text-[10px] cursor-pointer">
             Export JSON
           </button>

@@ -18,12 +18,12 @@ export function ConfirmModal() {
       onClick={() => vaultActions.closeConfirm()}
     >
       <div
-        className="glass-strong hud-corners-gold rounded-lg w-full max-w-sm p-5 space-y-4 animate-in"
+        className="glass-strong hud-corners rounded-2xl w-full max-w-sm p-5 space-y-4 animate-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="space-y-1.5">
-          <span className="hud-label !text-[#f5c451]">Confirm Action</span>
-          <h3 className="text-base font-bold text-white">{dialog.title}</h3>
+          <span className="hud-label !text-amber-300">Confirm Action</span>
+          <h3 className="text-base font-extrabold text-white">{dialog.title}</h3>
           <p className="text-xs text-slate-300 leading-relaxed">{dialog.message}</p>
         </div>
         <div className="flex justify-end gap-2">

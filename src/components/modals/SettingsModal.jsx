@@ -101,28 +101,28 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => vaultActions.setModal(null)}>
-      <form onSubmit={handleSave} className="glass-strong hud-corners rounded-lg w-full max-w-lg p-5 space-y-4 animate-in max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-2 border-b border-slate-400/15 pb-3">
+      <form onSubmit={handleSave} className="glass-strong hud-corners rounded-2xl w-full max-w-lg p-5 space-y-4 animate-in max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
             <span className="hud-label">System Configuration</span>
-            <h2 className="text-base font-bold text-white">Terminal Settings</h2>
+            <h2 className="text-lg font-extrabold text-white">Terminal Settings</h2>
           </div>
           <button type="button" onClick={() => vaultActions.setModal(null)} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
         </div>
 
-        <div className="grid grid-cols-2 gap-0.5 bg-void p-0.5 rounded-md border border-slate-400/15">
-          <button type="button" onClick={() => setTab('ai')} className={`py-1.5 rounded-sm text-xs font-mono cursor-pointer ${tab === 'ai' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+        <div className="grid grid-cols-2 gap-1 bg-void p-1 rounded-xl border border-slate-800">
+          <button type="button" onClick={() => setTab('ai')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'ai' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
             ◈ Herta AI (BYOK)
           </button>
-          <button type="button" onClick={() => setTab('mqtt')} className={`py-1.5 rounded-sm text-xs font-mono cursor-pointer ${tab === 'mqtt' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+          <button type="button" onClick={() => setTab('mqtt')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'mqtt' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
             📡 MQTT Bridge
           </button>
         </div>
 
         {tab === 'ai' ? (
           <div className="space-y-3">
-            <div className="p-3 rounded-md bg-[#130f24]/85 border border-purple-400/28 text-[11px] text-purple-100 leading-relaxed">
-              Your Gemini API key is stored <strong>strictly in browser localStorage</strong> (<code className="text-[#00f0ff]">{SETTINGS_STORAGE_KEY}</code>). It is never uploaded to Firebase or committed to Git.
+            <div className="p-3 rounded-xl bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200 leading-relaxed">
+              Your Gemini API key is stored <strong>strictly in browser localStorage</strong> (<code className="text-cyan-300">{SETTINGS_STORAGE_KEY}</code>). It is never uploaded to Firebase or committed to Git.
             </div>
             <div>
               <label className="hud-label block mb-1">Gemini API Key</label>
@@ -143,9 +143,9 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
               <label className="hud-label block mb-1">
                 Model ID {liveModels.length > 0 && <span className="text-emerald-300 normal-case">(live from API)</span>}
               </label>
-              <div className="flex flex-wrap gap-1 mb-2 max-h-24 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5 mb-2 max-h-24 overflow-y-auto">
                 {modelChoices.map((p) => (
-                  <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-1 rounded-sm text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-void border-slate-400/15 text-slate-400'}`}>
+                  <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-void border-slate-800 text-slate-400'}`}>
                     {p}
                   </button>
                 ))}
@@ -167,7 +167,7 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
                   )}
                 </div>
                 {testResult && (
-                  <p className={`text-xs font-mono p-2 rounded-md border break-words ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
+                  <p className={`text-xs font-mono p-2 rounded-lg border break-words ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
                     {testResult.text}
                   </p>
                 )}
@@ -185,12 +185,12 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
                 className="input-hud font-mono text-xs"
               />
               {urlCheck.level === 'error' && (
-                <p className="mt-1.5 text-[11px] font-mono text-rose-200 bg-rose-950/50 border border-rose-500/45 rounded-md p-2">
+                <p className="mt-1.5 text-[11px] font-mono text-rose-200 bg-rose-950/50 border border-rose-500/50 rounded-lg p-2">
                   ⚠ {urlCheck.warning}
                 </p>
               )}
               {urlCheck.level === 'warn' && (
-                <p className="mt-1.5 text-[11px] font-mono text-[#f5c451] bg-[#1a1508]/80 border border-[#f5c451]/45 rounded-md p-2">
+                <p className="mt-1.5 text-[11px] font-mono text-amber-200 bg-amber-950/50 border border-amber-500/50 rounded-lg p-2">
                   ⚠ {urlCheck.warning}
                 </p>
               )}
@@ -228,7 +228,7 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-slate-400/15">
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
           <button type="button" onClick={() => vaultActions.setModal(null)} className="btn cursor-pointer">Cancel</button>
           <button type="submit" className="btn btn-primary cursor-pointer">Save Settings</button>
         </div>

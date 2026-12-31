@@ -97,16 +97,16 @@ export function HologramLabView() {
       onDrop={onDrop}
     >
       {/* Top HUD Bar */}
-      <div className="shrink-0 z-10 px-2.5 py-2 border-b border-slate-400/15 bg-abyss/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 z-10 p-2.5 border-b border-violet-500/20 bg-abyss/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center bg-void rounded-md p-0.5 border border-slate-400/15">
+          <div className="flex items-center bg-void rounded-lg p-0.5 border border-slate-800">
             {[['solid', 'Solid'], ['wireframe', 'Wireframe'], ['hologram', 'Hologram']].map(([k, lbl]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => labActions.setRenderMode(k)}
-                className={`px-2.5 py-1 rounded-sm text-[11px] font-mono cursor-pointer transition-colors ${
-                  renderMode === k ? 'bg-cyan-500/15 text-[#00f0ff] border border-cyan-400/50' : 'text-slate-400 hover:text-white border border-transparent'
+                className={`px-2.5 py-1 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                  renderMode === k ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50' : 'text-slate-400 hover:text-white border border-transparent'
                 }`}
               >
                 {lbl}
@@ -138,7 +138,7 @@ export function HologramLabView() {
             type="button"
             onClick={handleSendToHerta}
             disabled={!activeModel || sending || isHertaStreaming}
-            className="btn btn-primary !py-1.5 !text-[11px] cursor-pointer"
+            className="btn btn-primary !py-1.5 !text-[11px] glow-cyan cursor-pointer"
           >
             {sending ? 'Capturing...' : 'Send View to Herta'}
           </button>
@@ -148,7 +148,7 @@ export function HologramLabView() {
 
       {/* Error Banner */}
       {error && (
-        <div className="shrink-0 z-10 mx-3 mt-2 p-2.5 rounded-md bg-rose-950/55 border border-rose-500/45 flex items-center justify-between gap-2 text-xs font-mono text-rose-200">
+        <div className="shrink-0 z-10 mx-3 mt-2 p-2.5 rounded-xl bg-rose-950/55 border border-rose-500/50 flex items-center justify-between gap-2 text-xs font-mono text-rose-200">
           <span className="min-w-0 break-words">⚠ {error}</span>
           <button type="button" onClick={() => labActions.clearError()} className="btn !py-0.5 !px-2 !text-[10px] shrink-0 cursor-pointer">✕</button>
         </div>
@@ -156,9 +156,9 @@ export function HologramLabView() {
 
       {/* Missing Local Binary Banner */}
       {missing && (
-        <div className="shrink-0 z-10 mx-3 mt-2 p-3 rounded-md bg-[#1a1508]/90 border border-[#f5c451]/45 flex flex-wrap items-center justify-between gap-2 text-xs hud-corners-gold">
+        <div className="shrink-0 z-10 mx-3 mt-2 p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="min-w-0">
-            <span className="font-mono text-[#f5c451] font-bold">Model Not Cached Locally:</span>{' '}
+            <span className="font-mono text-amber-300 font-bold">Model Not Cached Locally:</span>{' '}
             <span className="text-amber-100">Re-attach <code>{missing.modelRef.name}</code> to view the mesh linked to &ldquo;{missing.curioTitle}&rdquo;.</span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -179,29 +179,26 @@ export function HologramLabView() {
       )}
 
       {/* Viewport */}
-      <div className="relative flex-1 min-h-0 hud-tech-grid">
+      <div className="relative flex-1 min-h-0">
         {activeModel && activeBuffer ? (
-          <>
-            <ThreeViewport
-              model={activeModel}
-              buffer={activeBuffer}
-              loadSeq={loadSeq}
-              renderMode={renderMode}
-              autoRotate={autoRotate}
-              gridVisible={gridVisible}
-              resetCameraTick={resetTick}
-            />
-            <div className="absolute inset-0 pointer-events-none hud-tech-grid-overlay opacity-75" />
-          </>
+          <ThreeViewport
+            model={activeModel}
+            buffer={activeBuffer}
+            loadSeq={loadSeq}
+            renderMode={renderMode}
+            autoRotate={autoRotate}
+            gridVisible={gridVisible}
+            resetCameraTick={resetTick}
+          />
         ) : (
           <div className="h-full flex items-center justify-center p-6">
-            <div className="glass hud-corners rounded-lg p-7 max-w-md text-center space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-md bg-cyan-500/10 border border-cyan-400/45 flex items-center justify-center text-xl">
+            <div className="glass hud-corners rounded-2xl p-8 max-w-md text-center space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-2xl glow-cyan">
                 🧊
               </div>
               <div className="space-y-1">
                 <span className="hud-label text-cyan-300">Holographic Engineering Lab</span>
-                <h2 className="text-base font-bold text-white tracking-wide">Drop CAD Mesh (.STL / .GLB / .GLTF)</h2>
+                <h2 className="text-lg font-extrabold text-white">Drop CAD Mesh (.STL / .GLB / .GLTF)</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   Fusion 360 exports load strictly in your browser (IndexedDB). Switch between Solid, Wireframe, and Fresnel Hologram shaders, inspect dimensions in mm, and send snapshots to Herta for DFM critique.
                 </p>
@@ -214,24 +211,22 @@ export function HologramLabView() {
           </div>
         )}
 
-        {/* Geometry Telemetry HUD Chip */}
+        {/* Geometry Telemetry HUD */}
         {activeModel && (
-          <div className="absolute bottom-3 left-3 glass-strong hud-corners rounded-md px-3 py-2.5 text-[11px] font-mono tabular-nums space-y-1.5 min-w-60 pointer-events-none">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-400/15 pb-1">
-              <span className="text-[#00f0ff] font-semibold truncate max-w-44">{activeModel.name}</span>
-              <span className="px-1.5 py-0.5 rounded-sm bg-cyan-500/12 border border-cyan-400/35 text-cyan-200 text-[9px] uppercase tracking-wider">
-                {renderMode}
-              </span>
+          <div className="absolute bottom-3 left-3 glass-strong hud-corners rounded-xl p-3 text-[11px] font-mono space-y-1 min-w-56 pointer-events-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-cyan-300 font-bold truncate max-w-44">{activeModel.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[9px] uppercase">{renderMode}</span>
             </div>
             {meta?.dimensions ? (
               <>
-                <div className="text-slate-100 font-semibold tracking-tight">
-                  {meta.dimensions.x} × {meta.dimensions.y} × {meta.dimensions.z} <span className="text-slate-500 font-normal">mm</span>
+                <div className="text-white">
+                  {meta.dimensions.x} × {meta.dimensions.y} × {meta.dimensions.z} <span className="text-slate-400">mm</span>
                 </div>
-                <div className="flex items-center justify-between gap-3 text-[10px] text-slate-400">
+                <div className="flex justify-between text-[10px] text-slate-400">
                   <span>{meta.triangles.toLocaleString()} tris</span>
                   <span>{meta.vertices.toLocaleString()} verts</span>
-                  <span className="text-slate-500">{formatBytes(activeModel.sizeBytes)}</span>
+                  <span>{formatBytes(activeModel.sizeBytes)}</span>
                 </div>
               </>
             ) : (
@@ -242,10 +237,10 @@ export function HologramLabView() {
 
         {/* Drag Overlay */}
         {dragging && (
-          <div className="absolute inset-0 bg-[#06070b]/82 backdrop-blur-sm border border-dashed border-[#00f0ff]/80 flex items-center justify-center z-20 pointer-events-none">
+          <div className="absolute inset-0 bg-violet-950/70 backdrop-blur-sm border-2 border-dashed border-cyan-400 flex items-center justify-center z-20 pointer-events-none">
             <div className="text-center space-y-1">
-              <div className="text-xl font-bold font-mono tracking-widest text-[#00f0ff] text-glow-cyan">DROP CAD FILE</div>
-              <div className="text-[11px] font-mono text-slate-300">.STL • .GLB • .GLTF</div>
+              <div className="text-2xl font-extrabold text-cyan-200 text-glow-cyan">DROP CAD FILE</div>
+              <div className="text-xs font-mono text-violet-200">.STL • .GLB • .GLTF</div>
             </div>
           </div>
         )}
@@ -253,13 +248,13 @@ export function HologramLabView() {
 
       {/* Saved Local Models Strip */}
       {savedModels.length > 0 && (
-        <div className="shrink-0 px-3 py-1.5 border-t border-slate-400/15 bg-abyss/90 flex items-center gap-2 overflow-x-auto">
+        <div className="shrink-0 px-3 py-2 border-t border-slate-800/80 bg-abyss/80 flex items-center gap-2 overflow-x-auto">
           <span className="hud-label shrink-0">Local Cache</span>
           {savedModels.map((m) => (
             <div
               key={m.id}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-sm border text-[10px] font-mono shrink-0 ${
-                activeModel?.id === m.id ? 'chip-active' : 'bg-void border-slate-400/15 text-slate-300'
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-mono shrink-0 ${
+                activeModel?.id === m.id ? 'chip-active' : 'bg-void border-slate-800 text-slate-300'
               }`}
             >
               <button type="button" onClick={() => labActions.loadSavedById(m.id)} className="hover:text-white truncate max-w-40 cursor-pointer">

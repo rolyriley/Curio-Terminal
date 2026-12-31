@@ -40,8 +40,8 @@ export function createHologramMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColorCore: { value: new THREE.Color('#6d28d9') },
-      uColorRim: { value: new THREE.Color('#00f0ff') },
+      uColorCore: { value: new THREE.Color('#8b5cf6') },
+      uColorRim: { value: new THREE.Color('#22d3ee') },
     },
     vertexShader: HOLO_VERT,
     fragmentShader: HOLO_FRAG,
@@ -55,17 +55,17 @@ export function createHologramMaterial() {
 export function createSolidMaterial() {
   return new THREE.MeshStandardMaterial({
     color: 0xdbe4f0,
-    metalness: 0.22,
-    roughness: 0.46,
+    metalness: 0.24,
+    roughness: 0.44,
   });
 }
 
 export function createWireframeMaterial() {
   return new THREE.MeshBasicMaterial({
-    color: 0x00f0ff,
+    color: 0x22d3ee,
     wireframe: true,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.82,
   });
 }
 

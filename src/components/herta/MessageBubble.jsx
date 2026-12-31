@@ -50,14 +50,14 @@ export function MessageBubble({ msg }) {
 
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
-      <div className={`text-[9px] font-mono uppercase tracking-[0.14em] mb-0.5 px-1 ${isUser ? 'text-cyan-300/75' : 'text-[#f5c451]/85'}`}>
+      <div className="text-[9px] font-mono uppercase tracking-wider text-slate-500 mb-0.5 px-1">
         {isUser ? 'Operator' : 'The Herta // #83'}
       </div>
       <div
-        className={`max-w-[92%] rounded-lg px-3 py-2.5 border ${
+        className={`max-w-[92%] rounded-2xl px-3 py-2.5 border ${
           isUser
-            ? 'bg-panel border-cyan-400/28 text-slate-100'
-            : 'bg-[#0d0b1a]/95 border-purple-400/25 text-slate-200'
+            ? 'bg-violet-600/20 border-violet-400/40 text-violet-50'
+            : 'bg-void/85 border-slate-800 text-slate-200'
         }`}
       >
         {imgs.length === 1 && (
@@ -65,7 +65,7 @@ export function MessageBubble({ msg }) {
             src={imgs[0]}
             alt={isUser ? 'Attached image' : '3D Lab capture'}
             onClick={() => setZoomUrl(imgs[0])}
-            className="rounded-md border border-cyan-400/35 mb-2 max-h-48 w-full object-contain bg-void cursor-zoom-in"
+            className="rounded-lg border border-cyan-500/35 mb-2 max-h-48 w-full object-contain bg-void cursor-zoom-in"
           />
         )}
         {imgs.length > 1 && (
@@ -76,20 +76,20 @@ export function MessageBubble({ msg }) {
                 src={src}
                 alt={isUser ? `Attached image ${i + 1}` : `Capture ${i + 1}`}
                 onClick={() => setZoomUrl(src)}
-                className="rounded-md border border-cyan-400/35 h-24 w-full object-cover bg-void cursor-zoom-in"
+                className="rounded-lg border border-cyan-500/35 h-24 w-full object-cover bg-void cursor-zoom-in"
               />
             ))}
           </div>
         )}
         {msg.text && <SafeMarkdown text={msg.text} />}
         {msg.streaming && !msg.text && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#f5c451]">
-            <span className="w-1.5 h-1.5 rounded-xs bg-[#f5c451] animate-pulse" />
+          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
             Interpreting...
           </span>
         )}
         {msg.error && (
-          <p className="mt-1.5 text-[11px] font-mono text-rose-200 bg-rose-950/45 border border-rose-500/40 rounded-md p-2">
+          <p className="mt-1.5 text-[11px] font-mono text-rose-200 bg-rose-950/50 border border-rose-500/40 rounded-lg p-2">
             {msg.error}
           </p>
         )}
@@ -98,7 +98,7 @@ export function MessageBubble({ msg }) {
 
       {zoomUrl && (
         <div
-          className="fixed inset-0 z-[80] bg-black/88 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setZoomUrl(null)}
         >
           <button
@@ -112,7 +112,7 @@ export function MessageBubble({ msg }) {
           <img
             src={zoomUrl}
             alt="Full size preview"
-            className="max-w-full max-h-[90vh] rounded-md border border-cyan-400/45 shadow-2xl object-contain bg-void"
+            className="max-w-full max-h-[90vh] rounded-xl border border-cyan-500/45 shadow-2xl object-contain bg-void"
           />
         </div>
       )}

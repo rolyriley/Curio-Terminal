@@ -90,13 +90,13 @@ export function HubView() {
   return (
     <div className="h-full overflow-y-auto p-4 max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 content-start">
       {/* Sector Manager */}
-      <section className="glass hud-corners rounded-lg p-4 space-y-3">
+      <section className="glass rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <span className="hud-label">Domains</span>
-            <h3 className="text-sm font-bold text-white">Sector Manager</h3>
+            <h3 className="text-base font-bold text-white">Sector Manager</h3>
           </div>
-          <span className="text-[10px] font-mono tabular-nums text-slate-500">{sectors.length} active</span>
+          <span className="text-xs font-mono text-slate-400">{sectors.length} active</span>
         </div>
 
         <form onSubmit={(e) => { e.preventDefault(); if (vaultActions.addSector(secName, secIcon, secColor)) setSecName(''); }} className="flex flex-wrap gap-2">
@@ -117,8 +117,8 @@ export function HubView() {
                 type="button"
                 disabled={exists}
                 onClick={() => vaultActions.addSector(p.name, p.icon, p.color)}
-                className={`px-2 py-1 rounded-sm text-[10px] font-mono border cursor-pointer ${
-                  exists ? 'bg-void/40 border-slate-400/12 text-slate-600 cursor-not-allowed' : 'bg-void border-slate-400/15 text-slate-300 hover:border-cyan-400/45'
+                className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${
+                  exists ? 'bg-void/40 border-slate-800 text-slate-600 cursor-not-allowed' : 'bg-void border-slate-800 text-slate-300 hover:border-violet-400/60'
                 }`}
               >
                 {p.icon} {p.name} {exists ? '✓' : '+'}
@@ -133,11 +133,11 @@ export function HubView() {
           ) : sectors.map((sec) => {
             const count = curios.filter((c) => c.sectorId === sec.id).length;
             return (
-              <div key={sec.id} className="flex items-center justify-between gap-2 p-2.5 rounded-md bg-void border border-slate-400/15">
+              <div key={sec.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-void/90 border border-slate-800">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className={`px-1.5 py-0.5 rounded-sm text-xs font-mono border ${getSectorStyle(sec.color).badge}`}>{sec.icon}</span>
+                  <span className={`px-1.5 py-0.5 rounded text-xs font-mono border ${getSectorStyle(sec.color).badge}`}>{sec.icon}</span>
                   <span className="text-xs font-semibold text-white truncate">{sec.name}</span>
-                  <span className="text-[10px] font-mono tabular-nums text-slate-500">{count}</span>
+                  <span className="text-[10px] font-mono text-slate-500">{count}</span>
                 </div>
                 <button
                   type="button"
@@ -153,10 +153,10 @@ export function HubView() {
       </section>
 
       {/* Curiosity Queue */}
-      <section className="glass hud-corners rounded-lg p-4 space-y-3">
+      <section className="glass rounded-2xl p-5 space-y-3">
         <div>
           <span className="hud-label">Capture Buffer</span>
-          <h3 className="text-sm font-bold text-white">Curiosity Queue</h3>
+          <h3 className="text-base font-bold text-white">Curiosity Queue</h3>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); vaultActions.addQueueItem(qText); setQText(''); }} className="flex gap-2">
           <input value={qText} onChange={(e) => setQText(e.target.value)} placeholder="Park a rabbit hole mid-study..." className="input-hud flex-1" />
@@ -166,10 +166,10 @@ export function HubView() {
           {queue.length === 0 ? (
             <p className="text-xs font-mono text-slate-500 py-2">Queue clear. Park distracting rabbit holes here mid-study.</p>
           ) : queue.map((q) => (
-            <div key={q.id} className="p-2.5 rounded-md bg-void border border-slate-400/15 flex items-center justify-between gap-2">
+            <div key={q.id} className="p-2.5 rounded-xl bg-void/90 border border-slate-800 flex items-center justify-between gap-2">
               <span className="text-xs text-slate-200 break-words flex-1">{q.text}</span>
               <div className="flex items-center gap-1 shrink-0">
-                <button type="button" onClick={() => vaultActions.promoteQueueToForge(q.id)} className="px-2 py-1 rounded-sm bg-cyan-500/12 border border-cyan-400/30 text-[10px] font-mono text-cyan-200 cursor-pointer">Forge</button>
+                <button type="button" onClick={() => vaultActions.promoteQueueToForge(q.id)} className="px-2 py-1 rounded bg-cyan-500/15 text-[10px] font-mono text-cyan-300 cursor-pointer">Forge</button>
                 <button type="button" onClick={() => vaultActions.removeQueueItem(q.id)} className="px-1.5 py-1 text-xs text-slate-500 hover:text-rose-400 cursor-pointer">✕</button>
               </div>
             </div>
@@ -178,14 +178,14 @@ export function HubView() {
       </section>
 
       {/* Countdowns */}
-      <section className="glass hud-corners rounded-lg p-4 space-y-3">
+      <section className="glass rounded-2xl p-5 space-y-3">
         <div>
           <span className="hud-label">Temporal Anchors</span>
-          <h3 className="text-sm font-bold text-white">Countdowns</h3>
+          <h3 className="text-base font-bold text-white">Countdowns</h3>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); vaultActions.addCountdown(cdTitle, cdDate); setCdTitle(''); setCdDate(''); }} className="flex flex-wrap gap-2">
           <input value={cdTitle} onChange={(e) => setCdTitle(e.target.value)} placeholder="Exam or build milestone..." className="input-hud flex-1 min-w-36" />
-          <input type="date" value={cdDate} onChange={(e) => setCdDate(e.target.value)} className="input-hud !w-40 font-mono tabular-nums" />
+          <input type="date" value={cdDate} onChange={(e) => setCdDate(e.target.value)} className="input-hud !w-40 font-mono" />
           <button type="submit" className="btn btn-primary cursor-pointer">Add</button>
         </form>
         <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
@@ -194,13 +194,13 @@ export function HubView() {
           ) : sortedCountdowns.map((cd) => {
             const diff = Math.ceil((new Date(`${cd.date}T00:00:00`) - today) / 86400000);
             return (
-              <div key={cd.id} className="flex items-center justify-between gap-2 p-2.5 rounded-md bg-void border border-slate-400/15">
+              <div key={cd.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-void/90 border border-slate-800">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white truncate">{cd.title}</div>
-                  <div className="text-[10px] font-mono tabular-nums text-slate-500">{cd.date}</div>
+                  <div className="text-[10px] font-mono text-slate-500">{cd.date}</div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className={`px-2 py-0.5 rounded-sm font-mono tabular-nums text-[10px] ${diff === 0 ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35' : diff > 0 ? 'bg-[#f5c451]/10 text-[#f5c451] border border-[#f5c451]/35' : 'bg-slate-800 text-slate-400'}`}>
+                  <span className={`px-2 py-0.5 rounded font-mono text-[10px] ${diff === 0 ? 'bg-rose-500/20 text-rose-300' : diff > 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-800 text-slate-400'}`}>
                     {diff === 0 ? 'TODAY' : diff > 0 ? `${diff} days` : `${Math.abs(diff)}d ago`}
                   </span>
                   <button type="button" onClick={() => vaultActions.deleteCountdown(cd.id)} className="text-xs text-slate-500 hover:text-rose-400 cursor-pointer">✕</button>
@@ -212,10 +212,10 @@ export function HubView() {
       </section>
 
       {/* Data Portability & Maintenance */}
-      <section className="glass hud-corners rounded-lg p-4 space-y-3">
+      <section className="glass rounded-2xl p-5 space-y-3">
         <div>
           <span className="hud-label">Archive &amp; Maintenance</span>
-          <h3 className="text-sm font-bold text-white">JSON Backup &amp; Vault Controls</h3>
+          <h3 className="text-base font-bold text-white">JSON Backup &amp; Vault Controls</h3>
           <p className="text-[11px] text-slate-400 mt-0.5">Imports legacy v2, raw root, and v3 JSON exports seamlessly.</p>
         </div>
 
@@ -227,7 +227,7 @@ export function HubView() {
           <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={handleImport} />
         </div>
 
-        <div className="pt-2 border-t border-slate-400/15 grid grid-cols-2 gap-2">
+        <div className="pt-2 border-t border-slate-800 grid grid-cols-2 gap-2">
           <button type="button" onClick={confirmCorruptAll} className="btn btn-gold cursor-pointer">Corrupt All Drillable</button>
           <button type="button" onClick={confirmWipe} className="btn btn-danger cursor-pointer">Wipe Vault Blank</button>
         </div>
