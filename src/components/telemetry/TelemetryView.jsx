@@ -37,12 +37,12 @@ export function TelemetryView() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-4 space-y-4">
+    <div className="h-full overflow-y-auto p-4 space-y-4 hud-tech-grid">
       {/* Connection Bar */}
-      <div className="glass rounded-2xl p-4 space-y-3">
+      <div className="glass hud-corners rounded-lg p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-mono border uppercase ${STATUS_STYLE[status] || STATUS_STYLE.disconnected}`}>
+            <span className={`px-2 py-0.5 rounded-sm text-[10px] font-mono tabular-nums tracking-wider border uppercase ${STATUS_STYLE[status] || STATUS_STYLE.disconnected}`}>
               {status}
             </span>
             <span className="text-xs font-mono text-slate-300 truncate">
@@ -63,24 +63,24 @@ export function TelemetryView() {
         </div>
 
         {(urlCheck.level === 'error' || urlCheck.level === 'warn') && (
-          <div className={`p-2.5 rounded-xl border text-[11px] font-mono ${
+          <div className={`p-2.5 rounded-md border text-[11px] font-mono ${
             urlCheck.level === 'error'
-              ? 'bg-rose-950/50 border-rose-500/50 text-rose-200'
-              : 'bg-amber-950/50 border-amber-500/50 text-amber-200'
+              ? 'bg-rose-950/50 border-rose-500/45 text-rose-200'
+              : 'bg-[#1a1508]/80 border-[#f5c451]/45 text-amber-200'
           }`}>
             ⚠ {urlCheck.warning}
           </div>
         )}
 
         {error && urlCheck.level !== 'error' && (
-          <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-500/45 text-[11px] font-mono text-rose-200">
+          <div className="p-2.5 rounded-md bg-rose-950/50 border border-rose-500/45 text-[11px] font-mono text-rose-200">
             {error}
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {mqttCfg.topics.map((t) => (
-            <span key={t} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-void border border-cyan-500/35 text-[11px] font-mono text-cyan-200">
+            <span key={t} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-void border border-cyan-400/35 text-[11px] font-mono text-cyan-200">
               <span>{t}</span>
               <button type="button" onClick={() => mqttActions.removeTopic(t)} className="text-slate-500 hover:text-rose-400 cursor-pointer">×</button>
             </span>
@@ -99,9 +99,9 @@ export function TelemetryView() {
 
       {/* Live Telemetry Cards */}
       {cards.length === 0 ? (
-        <div className="glass hud-corners rounded-2xl p-8 text-center space-y-2.5">
+        <div className="glass hud-corners rounded-lg p-8 text-center space-y-2.5">
           <div className="text-2xl">📡</div>
-          <h3 className="text-base font-bold text-white">Awaiting ESP32 / Sensor Telemetry</h3>
+          <h3 className="text-sm font-bold tracking-wide text-white uppercase font-mono">Awaiting ESP32 / Sensor Telemetry</h3>
           <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
             Configure a TLS WebSocket broker (<code className="text-cyan-300">wss://&lt;host&gt;:8884/mqtt</code> — HiveMQ Cloud, EMQX Cloud, or TLS Mosquitto) in Settings. Incoming JSON payloads like{' '}
             <code className="text-violet-300">{`{"temp_c":34.2,"voltage":11.8,"rpm":4200}`}</code> auto-render live cards with sparklines.
@@ -115,13 +115,13 @@ export function TelemetryView() {
 
       {/* Bottom Split: Command Proposer + Audit/Stream */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <form onSubmit={handlePropose} className="glass rounded-2xl p-4 space-y-3">
+        <form onSubmit={handlePropose} className="glass hud-corners-gold rounded-lg p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <span className="hud-label !text-amber-300">Safety-Gated Control</span>
+              <span className="hud-label !text-[#f5c451]">Safety-Gated Control</span>
               <h3 className="text-sm font-bold text-white">Manual Command Proposer</h3>
             </div>
-            <span className="text-[10px] font-mono text-slate-400">Requires [CONFIRM]</span>
+            <span className="text-[10px] font-mono uppercase text-slate-400">Requires [CONFIRM]</span>
           </div>
           <div>
             <label className="hud-label block mb-1">Topic</label>
@@ -140,27 +140,27 @@ export function TelemetryView() {
           </button>
         </form>
 
-        <div className="glass rounded-2xl p-4 flex flex-col gap-3 min-h-60 max-h-80">
+        <div className="glass hud-corners rounded-lg p-4 flex flex-col gap-3 min-h-60 max-h-80">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex gap-1 bg-void p-0.5 rounded-lg border border-slate-800">
-              <button type="button" onClick={() => setLogTab('audit')} className={`px-2.5 py-1 rounded-md text-[10px] font-mono cursor-pointer ${logTab === 'audit' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            <div className="flex gap-1 bg-void p-0.5 rounded-md border border-slate-400/15">
+              <button type="button" onClick={() => setLogTab('audit')} className={`px-2.5 py-1 rounded-sm text-[10px] font-mono tabular-nums cursor-pointer ${logTab === 'audit' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
                 Safety Audit ({publishHistory.length})
               </button>
-              <button type="button" onClick={() => setLogTab('stream')} className={`px-2.5 py-1 rounded-md text-[10px] font-mono cursor-pointer ${logTab === 'stream' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+              <button type="button" onClick={() => setLogTab('stream')} className={`px-2.5 py-1 rounded-sm text-[10px] font-mono tabular-nums cursor-pointer ${logTab === 'stream' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
                 Raw Stream ({messageLog.length})
               </button>
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 font-mono text-[10px]">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 font-mono tabular-nums text-[10px]">
             {logTab === 'audit' ? (
               publishHistory.length === 0 ? (
                 <p className="text-slate-500 py-4 text-center">No commands proposed yet.</p>
               ) : publishHistory.map((h) => (
-                <div key={h.id} className="p-2 rounded-lg bg-void border border-slate-800 space-y-0.5">
-                  <div className="flex justify-between">
-                    <span className="text-cyan-300 font-bold truncate">{h.topic}</span>
-                    <span className={h.outcome === 'CONFIRMED' ? 'text-emerald-300' : h.outcome === 'ABORTED' ? 'text-amber-300' : 'text-rose-300'}>
+                <div key={h.id} className="p-2 rounded-md bg-void border border-slate-400/15 space-y-0.5">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#00f0ff] font-bold truncate">{h.topic}</span>
+                    <span className={h.outcome === 'CONFIRMED' ? 'text-emerald-300' : h.outcome === 'ABORTED' ? 'text-[#f5c451]' : 'text-rose-300'}>
                       {h.outcome}
                     </span>
                   </div>
@@ -172,9 +172,9 @@ export function TelemetryView() {
               messageLog.length === 0 ? (
                 <p className="text-slate-500 py-4 text-center">No incoming messages yet.</p>
               ) : messageLog.map((m) => (
-                <div key={m.id} className="p-1.5 rounded bg-void border border-slate-800/80 flex gap-2">
+                <div key={m.id} className="p-1.5 rounded-sm bg-void border border-slate-400/15 flex gap-2">
                   <span className="text-slate-500 shrink-0">{new Date(m.ts).toLocaleTimeString()}</span>
-                  <span className="text-cyan-300 shrink-0">{m.topic}</span>
+                  <span className="text-[#00f0ff] shrink-0">{m.topic}</span>
                   <span className="text-slate-200 truncate">{m.raw}</span>
                 </div>
               ))

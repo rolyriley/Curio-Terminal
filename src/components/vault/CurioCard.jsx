@@ -9,38 +9,38 @@ export function CurioCard({ curio, sector, onInspect }) {
   const isRepaired = !isArchive && curio.status === 'repaired';
 
   const statusBadge = isArchive
-    ? <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35">ARCHIVE</span>
+    ? <span className="px-1.5 py-0.5 text-[9px] font-mono tracking-wider rounded-sm bg-purple-500/12 text-purple-200 border border-purple-400/35">ARCHIVE</span>
     : isRepaired
-      ? <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">REPAIRED</span>
-      : <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/35">CORRUPTED</span>;
+      ? <span className="px-1.5 py-0.5 text-[9px] font-mono tracking-wider rounded-sm bg-[#f5c451]/10 text-[#f5c451] border border-[#f5c451]/40">REPAIRED</span>
+      : <span className="px-1.5 py-0.5 text-[9px] font-mono tracking-wider rounded-sm bg-rose-500/12 text-rose-300 border border-rose-500/35">CORRUPTED</span>;
 
   const borderClass = isArchive
-    ? 'border-violet-500/25 hover:border-violet-400/65'
+    ? 'border-purple-400/20 hover:border-purple-400/55'
     : isRepaired
-      ? 'border-emerald-500/25 hover:border-emerald-400/65'
-      : 'border-rose-500/25 hover:border-rose-400/65';
+      ? 'border-[#f5c451]/28 hover:border-[#f5c451]/65'
+      : 'border-rose-500/25 hover:border-rose-400/60';
 
   const rarity = curio.rarity === 'mythic'
-    ? <span className="text-amber-400">★★★</span>
+    ? <span className="text-[#f5c451]">★★★</span>
     : curio.rarity === 'rare'
-      ? <span className="text-cyan-400">★★</span>
-      : <span className="text-slate-500">★</span>;
+      ? <span className="text-[#00f0ff]">★★</span>
+      : <span className="text-slate-600">★</span>;
 
   return (
     <article
       onClick={() => onInspect(curio.id)}
-      className={`glass rounded-2xl p-4 border ${borderClass} cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-3`}
+      className={`glass rounded-lg p-3.5 border ${borderClass} ${isRepaired ? 'hud-corners-gold' : ''} cursor-pointer transition-colors hover:bg-panel/90 flex flex-col justify-between gap-2.5`}
     >
-      <div className="space-y-2.5">
+      <div className="space-y-2">
         <div className="flex items-start justify-between gap-2">
-          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-mono border truncate max-w-[62%] ${st.badge}`}>
+          <span className={`px-1.5 py-0.5 rounded-sm text-[10px] font-mono border truncate max-w-[62%] ${st.badge}`}>
             {sec.icon} {sec.name}
           </span>
           <div className="flex items-center gap-1 shrink-0">
-            {curio.pinned && <span className="text-amber-400 text-xs" title="Starred">★</span>}
+            {curio.pinned && <span className="text-[#f5c451] text-xs" title="Starred">★</span>}
             {curio.modelRef && (
-              <span className="px-1.5 py-0.5 text-[9px] font-mono rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
-                🧊 3D
+              <span className="px-1.5 py-0.5 text-[9px] font-mono rounded-sm bg-cyan-500/12 text-[#00f0ff] border border-cyan-400/35">
+                3D
               </span>
             )}
             {statusBadge}
@@ -49,22 +49,22 @@ export function CurioCard({ curio, sector, onInspect }) {
 
         <div>
           <div className="flex items-start justify-between gap-2">
-            <h3 className="text-sm font-bold text-white leading-snug line-clamp-2">{curio.title}</h3>
+            <h3 className="text-sm font-semibold text-slate-100 leading-snug line-clamp-2">{curio.title}</h3>
             <span className="text-[10px] font-mono shrink-0">{rarity}</span>
           </div>
           <p className="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">{curio.lore}</p>
         </div>
 
-        <div className="p-2 rounded-xl bg-void/90 border border-slate-800/90 font-mono text-[11px] text-cyan-200 line-clamp-2">
+        <div className="p-2 rounded-md bg-void border border-slate-400/15 font-mono text-[11px] text-cyan-200 line-clamp-2">
           {curio.examSpec}
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-400/12">
         <div className="flex flex-wrap gap-1 overflow-hidden">
           {(curio.tags || []).length > 0 ? (
             curio.tags.slice(0, 3).map((t) => (
-              <span key={t} className="px-1.5 py-0.5 rounded bg-void text-[10px] font-mono text-slate-400 border border-slate-800">
+              <span key={t} className="px-1.5 py-0.5 rounded-sm bg-void text-[10px] font-mono text-slate-400 border border-slate-400/15">
                 #{t}
               </span>
             ))
@@ -72,8 +72,8 @@ export function CurioCard({ curio, sector, onInspect }) {
             <span className="text-[10px] font-mono text-slate-500">{tpl.icon} {tpl.name}</span>
           )}
         </div>
-        <span className="text-[10px] font-mono text-slate-500 shrink-0">
-          {curio.streak > 0 ? `🔥 ${curio.streak}` : 'Inspect →'}
+        <span className="text-[10px] font-mono tabular-nums text-slate-500 shrink-0">
+          {curio.streak > 0 ? <span className="text-[#f5c451]">🔥 {curio.streak}</span> : 'Inspect →'}
         </span>
       </div>
     </article>

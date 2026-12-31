@@ -32,11 +32,11 @@ export function PasteJsonModal() {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={close}>
-      <div className="glass-strong hud-corners rounded-2xl w-full max-w-lg p-5 space-y-3 animate-in" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+      <div className="glass-strong hud-corners rounded-lg w-full max-w-lg p-5 space-y-3 animate-in" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-400/15 pb-2.5">
           <div>
             <span className="hud-label">Legacy v2 / Raw / v3</span>
-            <h2 className="text-lg font-extrabold text-white">Paste Backup JSON</h2>
+            <h2 className="text-base font-bold text-white">Paste Backup JSON</h2>
           </div>
           <button type="button" onClick={close} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
         </div>

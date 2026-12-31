@@ -58,12 +58,12 @@ export function RepairView() {
 
   return (
     <div className="h-full overflow-y-auto p-4 max-w-4xl mx-auto space-y-4">
-      <div className="glass rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 bg-void/80 p-1 rounded-xl border border-slate-800">
-          <button type="button" onClick={() => { setMode('type'); setRevealed(false); }} className={`px-3 py-1 rounded-lg text-xs font-mono cursor-pointer ${mode === 'type' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+      <div className="glass rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-0.5 bg-void p-0.5 rounded-md border border-slate-400/15">
+          <button type="button" onClick={() => { setMode('type'); setRevealed(false); }} className={`px-3 py-1 rounded-sm text-xs font-mono cursor-pointer ${mode === 'type' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
             Cold-Recall Type
           </button>
-          <button type="button" onClick={() => { setMode('flash'); setRevealed(false); }} className={`px-3 py-1 rounded-lg text-xs font-mono cursor-pointer ${mode === 'flash' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+          <button type="button" onClick={() => { setMode('flash'); setRevealed(false); }} className={`px-3 py-1 rounded-sm text-xs font-mono cursor-pointer ${mode === 'flash' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
             Rapid Flash
           </button>
         </div>
@@ -73,63 +73,63 @@ export function RepairView() {
             <input type="checkbox" checked={prioritizeCorrupted} onChange={(e) => setPrioritizeCorrupted(e.target.checked)} />
             <span>Prioritize Corrupted</span>
           </label>
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300">
+          <span className="px-2.5 py-1 rounded-sm bg-[#f5c451]/10 border border-[#f5c451]/40 text-[#f5c451] tabular-nums">
             Combo {repairCombo}x
           </span>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => setSectorFilter('All')} className={`px-2.5 py-1 rounded-lg text-xs font-mono border cursor-pointer ${sectorFilter === 'All' ? 'chip-active' : 'bg-void border-slate-800 text-slate-400'}`}>
+        <button type="button" onClick={() => setSectorFilter('All')} className={`px-2.5 py-1 rounded-sm text-xs font-mono tabular-nums border cursor-pointer ${sectorFilter === 'All' ? 'chip-active' : 'bg-void border-slate-400/15 text-slate-400'}`}>
           All Sectors ({drillAll.length})
         </button>
         {sectors.map((s) => {
           const count = drillAll.filter((c) => c.sectorId === s.id).length;
           return (
-            <button key={s.id} type="button" onClick={() => setSectorFilter(s.id)} className={`px-2.5 py-1 rounded-lg text-xs font-mono border cursor-pointer ${sectorFilter === s.id ? getSectorStyle(s.color).badge : 'bg-void border-slate-800 text-slate-400'}`}>
+            <button key={s.id} type="button" onClick={() => setSectorFilter(s.id)} className={`px-2.5 py-1 rounded-sm text-xs font-mono tabular-nums border cursor-pointer ${sectorFilter === s.id ? getSectorStyle(s.color).badge : 'bg-void border-slate-400/15 text-slate-400'}`}>
               {s.icon} {s.name} ({count})
             </button>
           );
         })}
       </div>
 
-      <div className="glass hud-corners rounded-2xl p-6 space-y-5">
+      <div className="glass hud-corners rounded-lg p-5 space-y-5">
         {!current ? (
           <div className="py-8 text-center space-y-3">
-            <h3 className="text-lg font-bold text-white">No Drillable Curios in This Sector</h3>
+            <h3 className="text-base font-bold text-white">No Drillable Curios in This Sector</h3>
             <p className="text-xs text-slate-400 max-w-md mx-auto">Forge a Curio with Repair Terminal enabled to begin blank-memory cold-recall drills.</p>
             <button type="button" onClick={() => vaultActions.setCenterTab('forge')} className="btn btn-primary cursor-pointer">+ Forge a Curio</button>
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-400/15 pb-4">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded-lg text-xs font-mono border ${st.badge}`}>{sec.icon} {sec.name}</span>
-                  <span className={`px-2 py-0.5 rounded-lg text-[10px] font-mono border ${isCorrupted ? 'bg-rose-500/15 text-rose-300 border-rose-500/35' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'}`}>
+                  <span className={`px-2 py-0.5 rounded-sm text-xs font-mono border ${st.badge}`}>{sec.icon} {sec.name}</span>
+                  <span className={`px-2 py-0.5 rounded-sm text-[10px] font-mono tabular-nums border ${isCorrupted ? 'bg-rose-500/15 text-rose-300 border-rose-500/35' : 'bg-[#f5c451]/10 text-[#f5c451] border-[#f5c451]/40'}`}>
                     {isCorrupted ? 'DATA CORRUPTED' : `INTEGRITY OK • STREAK ${current.streak || 0}`}
                   </span>
                 </div>
-                <h2 className="text-2xl font-extrabold text-white">{current.title}</h2>
+                <h2 className="text-xl font-bold text-white">{current.title}</h2>
               </div>
               <button type="button" onClick={() => pickNext(true)} className="btn cursor-pointer">Skip →</button>
             </div>
 
             {!revealed ? (
               <div className="space-y-4">
-                <div className="p-4 rounded-xl corrupted-stripe border border-rose-500/35 flex items-center justify-between gap-3">
+                <div className="p-4 rounded-md corrupted-stripe border border-rose-500/35 flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-mono text-rose-300 font-semibold">[SPECIFICATION CORRUPTED]</p>
                     <p className="text-xs text-slate-400 mt-0.5">Recall the exact {tpl.specLabel.toLowerCase()} from blank memory.</p>
                   </div>
-                  <button type="button" onClick={() => setHintShown((v) => !v)} className="btn shrink-0 !text-violet-300 !border-violet-500/40 cursor-pointer">
+                  <button type="button" onClick={() => setHintShown((v) => !v)} className="btn shrink-0 !text-purple-200 !border-purple-400/40 cursor-pointer">
                     {hintShown ? 'Hide Hint' : '💡 Lore Hint'}
                   </button>
                 </div>
 
                 {hintShown && (
-                  <div className="p-4 rounded-xl bg-violet-950/25 border border-violet-500/35 text-sm text-violet-100 animate-in">
-                    <p className="hud-label mb-1">First-Principles Hint</p>
+                  <div className="p-4 rounded-md bg-[#0e0b1a]/85 border border-purple-400/30 text-sm text-purple-100 animate-in">
+                    <p className="hud-label mb-1 !text-purple-300">First-Principles Hint</p>
                     <RichText text={current.lore} />
                   </div>
                 )}
@@ -146,12 +146,12 @@ export function RepairView() {
                     />
                   </div>
                 ) : (
-                  <div className="p-7 rounded-xl bg-void/70 border border-slate-800 text-center text-xs text-slate-400">
+                  <div className="p-7 rounded-md bg-void border border-slate-400/15 text-center text-xs text-slate-400">
                     Say or picture the full spec in your head, then reveal diagnostics to self-grade.
                   </div>
                 )}
 
-                <button type="button" onClick={() => setRevealed(true)} className="btn btn-primary w-full !py-2.5 text-sm glow-violet cursor-pointer">
+                <button type="button" onClick={() => setRevealed(true)} className="btn btn-primary w-full !py-2.5 text-sm cursor-pointer">
                   Run Diagnostic &amp; Reveal Spec
                 </button>
               </div>
@@ -159,29 +159,29 @@ export function RepairView() {
               <div className="space-y-4 animate-in">
                 {mode === 'type' && draft.trim() ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="p-4 rounded-xl bg-void border border-slate-700 space-y-1">
-                      <p className="hud-label !text-slate-400">Your Cold Recall</p>
+                    <div className="p-4 rounded-md bg-void border border-slate-400/20 space-y-1">
+                      <p className="hud-label">Your Cold Recall</p>
                       <div className="text-sm font-mono text-slate-200 whitespace-pre-wrap">{draft}</div>
                     </div>
-                    <div className="p-4 rounded-xl bg-void border border-cyan-500/40 space-y-1">
-                      <p className="hud-label !text-cyan-300">Target Spec</p>
+                    <div className="p-4 rounded-md bg-void border border-cyan-400/40 space-y-1">
+                      <p className="hud-label !text-[#00f0ff]">Target Spec</p>
                       <RichText text={current.examSpec} className="text-sm font-mono text-cyan-100" />
                     </div>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-xl bg-void border border-cyan-500/40 space-y-1">
-                    <p className="hud-label !text-cyan-300">Target Spec</p>
+                  <div className="p-4 rounded-md bg-void border border-cyan-400/40 space-y-1">
+                    <p className="hud-label !text-[#00f0ff]">Target Spec</p>
                     <RichText text={current.examSpec} className="text-sm font-mono text-cyan-100" />
                   </div>
                 )}
 
-                <div className="p-4 rounded-xl bg-violet-950/20 border border-violet-500/25 space-y-1">
-                  <p className="hud-label">First-Principles Lore</p>
+                <div className="p-4 rounded-md bg-[#0e0b1a]/80 border border-purple-400/25 space-y-1">
+                  <p className="hud-label !text-purple-300/80">First-Principles Lore</p>
                   <RichText text={current.lore} className="text-sm text-slate-200" />
                 </div>
 
                 {current.negativeTrap && (
-                  <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-1">
+                  <div className="p-4 rounded-md bg-rose-950/20 border border-rose-500/30 space-y-1">
                     <p className="hud-label !text-rose-300">Negative Curio Trap</p>
                     <RichText text={current.negativeTrap} className="text-sm text-rose-100" />
                   </div>
@@ -194,7 +194,7 @@ export function RepairView() {
                   <button type="button" onClick={() => handleGrade('shaky')} className="btn btn-gold !py-2.5 font-bold cursor-pointer">
                     ~ Shaky (+5 XP)
                   </button>
-                  <button type="button" onClick={() => handleGrade('good')} className="btn !py-2.5 font-bold !text-emerald-300 !border-emerald-500/45 !bg-emerald-500/15 hover:!bg-emerald-500/25 cursor-pointer">
+                  <button type="button" onClick={() => handleGrade('good')} className="btn !py-2.5 font-bold !text-emerald-300 !border-emerald-500/45 !bg-emerald-500/12 hover:!bg-emerald-500/22 cursor-pointer">
                     ✓ Integrity Restored
                   </button>
                 </div>

@@ -36,7 +36,7 @@ export function ThreeViewport({ model, buffer, loadSeq, renderMode, autoRotate, 
       preserveDrawingBuffer: true, // Required so canvas.toDataURL captures rendered pixels
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x09090f, 1);
+    renderer.setClearColor(0x06070b, 1);
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -49,20 +49,21 @@ export function ThreeViewport({ model, buffer, loadSeq, renderMode, autoRotate, 
     controls.autoRotate = autoRotate;
     controls.autoRotateSpeed = 1.4;
 
-    // 3-point Herta studio lighting
-    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.15);
+    // Clean studio lighting with electric cyan rim + subtle violet depth
+    scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x1e1b4b, 0.35));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.42));
+    const keyLight = new THREE.DirectionalLight(0xf8fafc, 1.25);
     keyLight.position.set(80, 120, 90);
     scene.add(keyLight);
-    const rimCyan = new THREE.DirectionalLight(0x22d3ee, 0.9);
+    const rimCyan = new THREE.DirectionalLight(0x00f0ff, 0.95);
     rimCyan.position.set(-90, 50, -60);
     scene.add(rimCyan);
-    const fillViolet = new THREE.DirectionalLight(0x8b5cf6, 0.65);
+    const fillViolet = new THREE.DirectionalLight(0x8b5cf6, 0.6);
     fillViolet.position.set(40, -30, -80);
     scene.add(fillViolet);
 
-    const grid = new THREE.GridHelper(120, 24, 0x22d3ee, 0x2e2252);
-    grid.material.opacity = 0.35;
+    const grid = new THREE.GridHelper(120, 24, 0x22d3ee, 0x1e293b);
+    grid.material.opacity = 0.24;
     grid.material.transparent = true;
     grid.visible = gridVisible;
     scene.add(grid);

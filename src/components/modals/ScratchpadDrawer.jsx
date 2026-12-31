@@ -26,11 +26,11 @@ export function ScratchpadDrawer() {
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-xs" onClick={() => vaultActions.setScratchpadOpen(false)} />
-      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md glass-strong border-l border-violet-500/35 flex flex-col p-4 gap-3 animate-in">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md glass-strong border-l border-cyan-400/25 flex flex-col p-4 gap-3 animate-in">
+        <div className="flex items-center justify-between border-b border-slate-400/15 pb-2.5">
           <div>
             <span className="hud-label">Synced Notes</span>
-            <h2 className="text-base font-extrabold text-white">Blank-Sheet Scratchpad</h2>
+            <h2 className="text-base font-bold text-white">Blank-Sheet Scratchpad</h2>
           </div>
           <button type="button" onClick={() => vaultActions.setScratchpadOpen(false)} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
         </div>

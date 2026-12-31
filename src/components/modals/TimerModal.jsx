@@ -19,18 +19,18 @@ export function TimerModal() {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => vaultActions.setModal(null)}>
-      <div className="glass-strong hud-corners rounded-2xl w-full max-w-sm p-5 space-y-4 animate-in" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+      <div className="glass-strong hud-corners rounded-lg w-full max-w-sm p-5 space-y-4 animate-in" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-400/15 pb-2.5">
           <div>
             <span className="hud-label">Focus Sprint</span>
-            <h2 className="text-lg font-extrabold text-white">Chrono Terminal</h2>
+            <h2 className="text-base font-bold text-white">Chrono Terminal</h2>
           </div>
           <button type="button" onClick={() => vaultActions.setModal(null)} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
         </div>
 
-        <div className="text-center py-4 rounded-xl bg-void border border-violet-500/30 space-y-1">
-          <div className="text-4xl font-extrabold font-mono text-cyan-300 text-glow-cyan">{formatMMSS(timer.remainingSec)}</div>
-          <div className="text-[10px] font-mono text-slate-400">
+        <div className="text-center py-4 rounded-md bg-void border border-cyan-400/30 space-y-1">
+          <div className="text-4xl font-bold font-mono tabular-nums text-[#00f0ff] text-glow-cyan">{formatMMSS(timer.remainingSec)}</div>
+          <div className="text-[10px] font-mono tabular-nums text-slate-400">
             {timer.running ? `ACTIVE // ${timer.label.toUpperCase()}` : `READY // ${timer.label.toUpperCase()} (+30 XP)`}
           </div>
         </div>

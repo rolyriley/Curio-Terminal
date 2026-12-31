@@ -23,12 +23,16 @@ const HOLO_FRAG = `
   void main() {
     vec3 normal = normalize(vNormal);
     vec3 viewDir = normalize(vViewPos);
-    float fresnel = pow(1.0 - abs(dot(normal, viewDir)), 2.15);
-    float scan = 0.55 + 0.45 * sin(vWorldPos.y * 1.4 - uTime * 3.5);
-    float fineLine = 0.85 + 0.15 * sin(vWorldPos.y * 10.0 + uTime * 1.5);
-    vec3 col = mix(uColorCore, uColorRim, clamp(fresnel * 1.15, 0.0, 1.0));
-    float alpha = clamp((0.20 + fresnel * 0.78) * (0.72 + 0.28 * scan) * fineLine, 0.08, 0.95);
-    gl_FragColor = vec4(col * (0.9 + 0.35 * fresnel), alpha);
+    float ndv = abs(dot(normal, viewDir));
+    float fresnel = pow(1.0 - ndv, 2.45);
+    float sweep = smoothstep(0.92, 1.0, sin(vWorldPos.y * 0.65 - uTime * 2.2));
+    float scan = 0.62 + 0.38 * sin(vWorldPos.y * 1.8 - uTime * 3.4);
+    float fineLine = 0.88 + 0.12 * sin(vWorldPos.y * 12.0 + uTime * 1.2);
+    float rimMix = clamp(fresnel * 1.35 + sweep * 0.25, 0.0, 1.0);
+    vec3 col = mix(uColorCore, uColorRim, rimMix);
+    col += uColorRim * (sweep * 0.22 + pow(fresnel, 3.0) * 0.45);
+    float alpha = clamp((0.14 + fresnel * 0.82) * (0.74 + 0.26 * scan) * fineLine + sweep * 0.12, 0.06, 0.96);
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -36,8 +40,8 @@ export function createHologramMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColorCore: { value: new THREE.Color('#8b5cf6') },
-      uColorRim: { value: new THREE.Color('#22d3ee') },
+      uColorCore: { value: new THREE.Color('#6d28d9') },
+      uColorRim: { value: new THREE.Color('#00f0ff') },
     },
     vertexShader: HOLO_VERT,
     fragmentShader: HOLO_FRAG,
@@ -50,18 +54,18 @@ export function createHologramMaterial() {
 
 export function createSolidMaterial() {
   return new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    metalness: 0.32,
-    roughness: 0.42,
+    color: 0xdbe4f0,
+    metalness: 0.22,
+    roughness: 0.46,
   });
 }
 
 export function createWireframeMaterial() {
   return new THREE.MeshBasicMaterial({
-    color: 0x22d3ee,
+    color: 0x00f0ff,
     wireframe: true,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.78,
   });
 }
 

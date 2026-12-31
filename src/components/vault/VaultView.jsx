@@ -56,61 +56,61 @@ export function VaultView() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-4 space-y-4">
+    <div className="h-full overflow-y-auto p-4 space-y-4 hud-tech-grid">
       {/* Telemetry KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="col-span-2 glass hud-corners rounded-2xl p-4 space-y-2">
+        <div className="col-span-2 glass hud-corners rounded-lg p-3.5 space-y-2">
           <div className="flex items-end justify-between gap-2">
             <div>
               <p className="hud-label">Vault Telemetry</p>
-              <h2 className="text-base font-bold text-white">Drill Integrity</h2>
+              <h2 className="text-sm font-bold text-slate-100">Drill Integrity</h2>
             </div>
             <div className="text-right">
-              <div className="text-2xl font-extrabold font-mono text-cyan-300 leading-none">
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#00f0ff] leading-none">
                 {drillable.length > 0 ? `${pct}%` : '—'}
               </div>
-              <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+              <div className="text-[10px] font-mono tabular-nums text-slate-500 mt-0.5">
                 {drillable.length > 0 ? `${repaired} / ${drillable.length} Repaired` : '0 Drillable'}
               </div>
             </div>
           </div>
-          <div className="h-2 rounded-full bg-void border border-slate-800 overflow-hidden">
+          <div className="h-1.5 rounded-xs bg-void border border-slate-400/15 overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-violet-500 via-cyan-400 to-emerald-400 transition-all duration-300"
+              className="h-full cyber-prism-bar transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </div>
         </div>
 
-        <div className="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div className="glass rounded-lg p-3.5 flex flex-col justify-between">
           <span className="hud-label">Curios</span>
-          <div className="text-2xl font-extrabold font-mono text-white">{curios.length}</div>
-          <span className="text-[10px] font-mono text-slate-400">{sectors.length} Sector{sectors.length === 1 ? '' : 's'}</span>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{curios.length}</div>
+          <span className="text-[10px] font-mono tabular-nums text-slate-500">{sectors.length} Sector{sectors.length === 1 ? '' : 's'}</span>
         </div>
 
-        <div className="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div className="glass rounded-lg p-3.5 flex flex-col justify-between">
           <span className="hud-label">Queue</span>
-          <div className="text-2xl font-extrabold font-mono text-violet-300">{queue.length}</div>
-          <button type="button" onClick={() => vaultActions.setCenterTab('hub')} className="text-left text-[10px] font-mono text-slate-400 hover:text-cyan-300 cursor-pointer">
+          <div className="text-2xl font-bold font-mono tabular-nums text-cyan-300">{queue.length}</div>
+          <button type="button" onClick={() => vaultActions.setCenterTab('hub')} className="text-left text-[10px] font-mono text-slate-500 hover:text-[#00f0ff] cursor-pointer">
             Open Hub →
           </button>
         </div>
 
-        <div className="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div className="glass rounded-lg p-3.5 flex flex-col justify-between">
           <span className="hud-label">Countdown</span>
-          <div className="text-2xl font-extrabold font-mono text-amber-300">
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#f5c451]">
             {nextCountdown
               ? nextCountdown.diff === 0 ? 'TODAY' : nextCountdown.diff > 0 ? `${nextCountdown.diff}d` : `${Math.abs(nextCountdown.diff)}d ago`
               : '—'}
           </div>
-          <button type="button" onClick={() => vaultActions.setCenterTab('hub')} className="text-left text-[10px] font-mono text-slate-400 hover:text-amber-300 truncate cursor-pointer">
+          <button type="button" onClick={() => vaultActions.setCenterTab('hub')} className="text-left text-[10px] font-mono text-slate-500 hover:text-[#f5c451] truncate cursor-pointer">
             {nextCountdown ? nextCountdown.title : 'Set Countdown'}
           </button>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="glass rounded-2xl p-3 space-y-2.5">
+      <div className="glass rounded-lg p-3 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <input
             id="vault-search"
@@ -119,13 +119,13 @@ export function VaultView() {
             placeholder="Search Curios, tags, specs... (press /)"
             className="input-hud flex-1 min-w-48 !py-1.5"
           />
-          <div className="flex items-center gap-1 bg-void/80 border border-slate-800 rounded-xl p-1">
+          <div className="flex items-center gap-0.5 bg-void border border-slate-400/15 rounded-md p-0.5">
             {[['All', 'All'], ['corrupted', 'Corrupted'], ['repaired', 'Repaired'], ['archive', 'Archive']].map(([k, lbl]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => vaultActions.setVaultFilter({ vaultStatus: k })}
-                className={`px-2 py-1 rounded-lg text-[11px] font-mono transition-colors cursor-pointer ${
+                className={`px-2 py-1 rounded-sm text-[11px] font-mono transition-colors cursor-pointer ${
                   vaultStatus === k ? 'chip-active border' : 'text-slate-400 hover:text-white border border-transparent'
                 }`}
               >
@@ -149,8 +149,8 @@ export function VaultView() {
           <button
             type="button"
             onClick={() => vaultActions.setVaultFilter({ vaultSector: 'All' })}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border cursor-pointer ${
-              vaultSector === 'All' ? 'chip-active' : 'bg-void border-slate-800 text-slate-400 hover:text-white'
+            className={`px-2.5 py-1 rounded-sm text-[11px] font-mono tabular-nums border cursor-pointer ${
+              vaultSector === 'All' ? 'chip-active' : 'bg-void border-slate-400/15 text-slate-400 hover:text-white'
             }`}
           >
             All ({curios.length})
@@ -163,8 +163,8 @@ export function VaultView() {
                 key={sec.id}
                 type="button"
                 onClick={() => vaultActions.setVaultFilter({ vaultSector: sec.id })}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border cursor-pointer ${
-                  vaultSector === sec.id ? st.badge : 'bg-void border-slate-800 text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 rounded-sm text-[11px] font-mono tabular-nums border cursor-pointer ${
+                  vaultSector === sec.id ? st.badge : 'bg-void border-slate-400/15 text-slate-400 hover:text-white'
                 }`}
               >
                 {sec.icon} {sec.name} ({cnt})
@@ -174,7 +174,7 @@ export function VaultView() {
           <button
             type="button"
             onClick={() => vaultActions.setCenterTab('hub')}
-            className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-void border border-dashed border-slate-700 text-slate-400 hover:text-cyan-300 cursor-pointer"
+            className="px-2.5 py-1 rounded-sm text-[11px] font-mono bg-void border border-dashed border-slate-400/25 text-slate-400 hover:text-[#00f0ff] cursor-pointer"
           >
             + Manage Sectors
           </button>
@@ -183,14 +183,14 @@ export function VaultView() {
 
       {/* Grid / Empty States */}
       {curios.length === 0 ? (
-        <div className="glass hud-corners rounded-2xl p-10 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-violet-500/25 to-cyan-500/20 border border-violet-400/50 flex items-center justify-center text-2xl text-cyan-300 glow-violet">
+        <div className="glass hud-corners rounded-lg p-10 text-center space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-md bg-panel border border-cyan-400/40 flex items-center justify-center text-2xl text-[#00f0ff]">
             ◈
           </div>
           <div className="max-w-md mx-auto space-y-1.5">
-            <h3 className="text-lg font-extrabold text-white">Your Personal Vault Is Blank &amp; Ready</h3>
+            <h3 className="text-base font-bold text-white">Your Personal Vault Is Blank &amp; Ready</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Add your subjects or engineering projects as <strong className="text-cyan-300">Sectors</strong>, forge active-recall Curios, connect them with <code className="text-violet-300">[[Wiki-Links]]</code>, or import a legacy JSON backup.
+              Add your subjects or engineering projects as <strong className="text-cyan-300">Sectors</strong>, forge active-recall Curios, connect them with <code className="text-[#f5c451]">[[Wiki-Links]]</code>, or import a legacy JSON backup.
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
@@ -199,7 +199,7 @@ export function VaultView() {
           </div>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="glass rounded-2xl p-8 text-center space-y-3">
+        <div className="glass rounded-lg p-8 text-center space-y-3">
           <p className="text-xs font-mono text-slate-400">No Curios match your current filters.</p>
           <button
             type="button"

@@ -7,10 +7,10 @@ import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
 const SYNC_DOTS = {
   synced: 'bg-emerald-400',
-  guest: 'bg-cyan-400',
-  syncing: 'bg-amber-400 animate-pulse',
+  guest: 'bg-[#00f0ff]',
+  syncing: 'bg-[#f5c451] animate-pulse',
   signedout: 'bg-slate-500',
-  local: 'bg-amber-400',
+  local: 'bg-[#f5c451]',
   error: 'bg-rose-400',
 };
 
@@ -29,80 +29,78 @@ export function TopBar() {
   const integrityPct = drillable.length > 0 ? Math.round((repaired / drillable.length) * 100) : null;
 
   return (
-    <header className="h-14 shrink-0 border-b border-violet-500/20 bg-void/90 backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30">
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="h-12 shrink-0 border-b border-slate-400/15 bg-void/95 backdrop-blur-md px-2.5 flex items-center justify-between gap-2 z-30">
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={() => updateSettings({ ui: { sidebarOpen: !ui.sidebarOpen } })}
           title="Toggle Vault Sidebar"
           className="btn !px-2 !py-1.5 cursor-pointer"
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h16" />
           </svg>
         </button>
 
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600/35 to-cyan-500/25 border border-violet-400/50 flex items-center justify-center shrink-0 glow-violet">
-            <svg className="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <div className="w-7 h-7 rounded-md bg-abyss border border-cyan-400/45 flex items-center justify-center shrink-0 relative overflow-hidden">
+            <span className="absolute inset-x-0 bottom-0 h-0.5 cyber-prism-bar" />
+            <svg className="w-4 h-4 text-[#00f0ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M12 2l8.5 5v10L12 22l-8.5-5V7z" />
-              <circle cx="12" cy="12" r="2.6" fill="currentColor" />
+              <circle cx="12" cy="12" r="2.2" fill="#f5c451" stroke="none" />
             </svg>
           </div>
           <div className="min-w-0 hidden sm:block">
-            <div className="text-xs font-extrabold tracking-widest text-white leading-none flex items-center gap-1.5">
+            <div className="text-[11px] font-bold tracking-[0.16em] text-slate-100 leading-none flex items-center gap-1.5">
               <span>CURIO TERMINAL</span>
-              <span className="hidden md:inline text-[9px] font-mono px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/35">
-                HERTA-OS
+              <span className="hidden md:inline text-[9px] font-mono px-1.5 py-0.5 rounded-sm bg-panel text-cyan-300 border border-cyan-400/30">
+                999 // HERTA-OS
               </span>
             </div>
-            <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+            <div className="text-[10px] font-mono tabular-nums text-slate-500 truncate mt-0.5">
               LV.{lvl} // {getRankName(lvl)}
             </div>
           </div>
         </div>
 
-        <div className="hidden lg:flex items-center gap-2 ml-2 pl-3 border-l border-slate-800/80">
+        <div className="hidden lg:flex items-center gap-2.5 ml-2 pl-3 border-l border-slate-400/15">
           <div className="w-24">
-            <div className="flex justify-between text-[9px] font-mono text-slate-400 mb-0.5">
+            <div className="flex justify-between text-[9px] font-mono tabular-nums text-slate-500 mb-0.5">
               <span>XP</span>
-              <span className="text-violet-300">{xpIntoLevel}/100</span>
+              <span className="text-cyan-300">{xpIntoLevel}/100</span>
             </div>
-            <div className="h-1.5 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-all duration-300"
-                style={{ width: `${xpIntoLevel}%` }}
-              />
+            <div className="h-1 rounded-xs bg-panel border border-slate-400/15 overflow-hidden">
+              <div className="h-full cyber-prism-bar transition-all duration-300" style={{ width: `${xpIntoLevel}%` }} />
             </div>
           </div>
-          <div className="px-2 py-1 rounded-lg bg-abyss/80 border border-slate-800 text-[10px] font-mono">
-            <span className="text-slate-500 mr-1">INT</span>
-            <span className={integrityPct === null ? 'text-slate-400' : integrityPct >= 75 ? 'text-emerald-300' : 'text-amber-300'}>
+          <div className="px-2 py-1 rounded-sm bg-abyss border border-slate-400/15 text-[10px] font-mono tabular-nums">
+            <span className="text-slate-500 mr-1.5">INT</span>
+            <span className={integrityPct === null ? 'text-slate-400' : integrityPct >= 75 ? 'text-emerald-300' : 'text-[#f5c451]'}>
               {integrityPct === null ? '—' : `${integrityPct}%`}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={() => vaultActions.setModal('account')}
           title="Firebase Cloud Sync & Account"
-          className="btn !py-1.5 cursor-pointer"
+          className="btn !py-1.5 !px-2 cursor-pointer"
         >
-          <span className={`w-2 h-2 rounded-full ${SYNC_DOTS[syncStatus.key] || 'bg-slate-400'}`} />
-          <span className="hidden sm:inline">{syncStatus.label}</span>
+          <span className={`w-1.5 h-1.5 rounded-full ${SYNC_DOTS[syncStatus.key] || 'bg-slate-400'}`} />
+          <span className="hidden sm:inline uppercase text-[10px] tracking-wider">{syncStatus.label}</span>
         </button>
 
         <button
           type="button"
           onClick={() => vaultActions.setModal('timer')}
           title="Focus Sprint Timer"
-          className="btn !py-1.5 cursor-pointer"
+          className="btn !py-1.5 !px-2 cursor-pointer tabular-nums"
         >
-          <span className={`w-2 h-2 rounded-full ${timer.running ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
-          <span>{formatMMSS(timer.remainingSec)}</span>
+          <span className={`w-1.5 h-1.5 rounded-full ${timer.running ? 'bg-[#00f0ff] animate-pulse' : 'bg-slate-600'}`} />
+          <span className="text-[11px]">{formatMMSS(timer.remainingSec)}</span>
         </button>
 
         <button
@@ -120,7 +118,7 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.toggleSound()}
           title={profile.soundEnabled ? 'Mute Terminal Audio' : 'Enable Terminal Audio (Muted by default)'}
-          className={`btn !px-2 !py-1.5 cursor-pointer ${profile.soundEnabled ? '!text-cyan-300 !border-cyan-500/45' : '!text-slate-500'}`}
+          className={`btn !px-2 !py-1.5 cursor-pointer ${profile.soundEnabled ? '!text-cyan-300 !border-cyan-400/50' : '!text-slate-500'}`}
         >
           {profile.soundEnabled ? (
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
@@ -143,16 +141,20 @@ export function TopBar() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.3 4.3a1.7 1.7 0 013.4 0l.2 1a7 7 0 011.6.9l.9-.4a1.7 1.7 0 012.3 2.3l-.4.9a7 7 0 01.9 1.6l1 .2a1.7 1.7 0 010 3.4l-1 .2a7 7 0 01-.9 1.6l.4.9a1.7 1.7 0 01-2.3 2.3l-.9-.4a7 7 0 01-1.6.9l-.2 1a1.7 1.7 0 01-3.4 0l-.2-1a7 7 0 01-1.6-.9l-.9.4a1.7 1.7 0 01-2.3-2.3l.4-.9a7 7 0 01-.9-1.6l-1-.2a1.7 1.7 0 010-3.4l1-.2a7 7 0 01.9-1.6l-.4-.9a1.7 1.7 0 012.3-2.3l.9.4a7 7 0 011.6-.9l.2-1z" />
             <circle cx="12" cy="12" r="2.8" />
           </svg>
-          {!geminiKey && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400" />}
+          {!geminiKey && <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-[#f5c451]" />}
         </button>
 
         <button
           type="button"
           onClick={() => updateSettings({ ui: { dockOpen: !ui.dockOpen } })}
           title="Toggle Herta AI Terminal"
-          className={`btn !py-1.5 cursor-pointer ${ui.dockOpen ? 'chip-active' : ''}`}
+          className={`btn !py-1.5 !px-2.5 cursor-pointer ${
+            ui.dockOpen
+              ? '!bg-[#130f24] !border-purple-400/50 !text-slate-100'
+              : ''
+          }`}
         >
-          <span className="text-violet-300">◈</span>
+          <span className="text-[#f5c451]">◈</span>
           <span className="hidden md:inline">Herta</span>
         </button>
       </div>
