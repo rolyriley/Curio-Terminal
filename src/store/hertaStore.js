@@ -1,3 +1,9 @@
+/**
+ * STORAGE INVARIANT: Attached image data URLs (imageUrl / imageUrls) live
+ * strictly in session React memory. NEVER persist raw base64 image strings to
+ * Firestore or localStorage — use sanitizeMessagesForStorage() if history
+ * persistence is ever added.
+ */
 import { createStore } from './createStore.js';
 import { vaultStore } from './vaultStore.js';
 import { settingsStore, DEFAULT_GEMINI_MODEL } from '../services/settings.js';

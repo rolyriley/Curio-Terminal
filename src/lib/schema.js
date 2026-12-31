@@ -11,6 +11,7 @@
  *    legacy app can still read documents written by this app.
  */
 import { COLOR_STYLES, TEMPLATES, RARITIES } from './constants.js';
+import { stripBase64ImagesForStorage } from './imageAttach.js';
 
 export const SCHEMA_VERSION = 3;
 export const BACKUP_SCHEMA_ID = 'curio-terminal';
@@ -126,9 +127,9 @@ export function toFirestoreCurio(c) {
     drillable: c.drillable !== false,
     streak: Number(c.streak) || 0,
     pinned: Boolean(c.pinned),
-    lore: str(c.lore),
-    examSpec: str(c.examSpec),
-    negativeTrap: str(c.negativeTrap),
+    lore: stripBase64ImagesForStorage(str(c.lore)),
+    examSpec: stripBase64ImagesForStorage(str(c.examSpec)),
+    negativeTrap: stripBase64ImagesForStorage(str(c.negativeTrap)),
     tags: strArr(c.tags),
     linkedIds: strArr(c.linkedIds),
     createdAt: Number(c.createdAt) || Date.now(),
@@ -153,7 +154,7 @@ export function normalizeQueueItem(raw, { strictId = false } = {}) {
 }
 export const toFirestoreQueueItem = (q) => ({
   ...pickUnknown(q, new Set(['id', 'text', 'createdAt'])),
-  text: str(q.text),
+  text: stripBase64ImagesForStorage(str(q.text)),
   createdAt: Number(q.createdAt) || Date.now(),
 });
 
@@ -179,7 +180,10 @@ export function normalizeProfile(raw) {
   const p = isObj(raw) ? raw : {};
   return { xp: Number(p.xp) || 0, soundEnabled: Boolean(p.soundEnabled), scratchpad: str(p.scratchpad) };
 }
-export const toFirestoreProfile = (p) => normalizeProfile(p);
+export const toFirestoreProfile = (p) => {
+  const n = normalizeProfile(p);
+  return { ...n, scratchpad: stripBase64ImagesForStorage(n.scratchpad) };
+};
 
 /* ------------------------------ Sorting helpers ----------------------------- */
 export const byCreatedDesc = (a, b) => (b.createdAt || 0) - (a.createdAt || 0);
