@@ -1,0 +1,72 @@
+import React, { useEffect } from 'react';
+import { vaultStore, vaultActions } from './store/vaultStore.js';
+import { TopBar } from './components/layout/TopBar.jsx';
+import { LeftSidebar } from './components/layout/LeftSidebar.jsx';
+import { CenterStage } from './components/layout/CenterStage.jsx';
+import { RightDock } from './components/layout/RightDock.jsx';
+import { InspectModal } from './components/vault/InspectModal.jsx';
+import { AccountModal } from './components/modals/AccountModal.jsx';
+import { SettingsModal } from './components/modals/SettingsModal.jsx';
+import { ConfirmModal } from './components/modals/ConfirmModal.jsx';
+import { PasteJsonModal } from './components/modals/PasteJsonModal.jsx';
+import { TimerModal } from './components/modals/TimerModal.jsx';
+import { ScratchpadDrawer } from './components/modals/ScratchpadDrawer.jsx';
+import { ToastStack } from './components/common/ToastStack.jsx';
+import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
+import { testGeminiConnection } from './services/herta/client.js';
+import { validateMqttUrl } from './services/mqttClient.js';
+import { labActions } from './store/labStore.js';
+import { mqttStore, mqttActions } from './store/mqttStore.js';
+
+export default function App() {
+  useEffect(() => {
+    vaultActions.boot();
+    labActions.refreshSavedModels();
+    mqttActions.maybeAutoConnect();
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (mqttStore.getState().pendingPublish) {
+          mqttActions.abortPendingPublish();
+          return;
+        }
+        vaultActions.setInspectCurioId(null);
+        vaultActions.closeConfirm();
+        vaultActions.setModal(null);
+        vaultActions.setScratchpadOpen(false);
+        return;
+      }
+      const tag = document.activeElement?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === '/' && !inInput && vaultStore.getState().centerTab === 'vault') {
+        e.preventDefault();
+        document.getElementById('vault-search')?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-void text-slate-200">
+      <TopBar />
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        <LeftSidebar />
+        <CenterStage />
+        <RightDock />
+      </div>
+
+      <InspectModal onOpenModel={labActions.openModelForCurio} />
+      <AccountModal />
+      <SettingsModal onTestGemini={testGeminiConnection} mqttUrlValidator={validateMqttUrl} />
+      <ConfirmModal />
+      <PasteJsonModal />
+      <TimerModal />
+      <ScratchpadDrawer />
+      <SafetyGateModal />
+      <ToastStack />
+    </div>
+  );
+}

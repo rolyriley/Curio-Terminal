@@ -1,0 +1,229 @@
+import React, { useRef, useState } from 'react';
+import { useStore } from '../../store/createStore.js';
+import { labStore, labActions } from '../../store/labStore.js';
+import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { hertaActions } from '../../store/hertaStore.js';
+import { updateSettings } from '../../services/settings.js';
+import { toModelRef } from '../../services/modelStorage.js';
+import { ThreeViewport } from './ThreeViewport.jsx';
+
+const formatBytes = (b) => {
+  if (!b) return '0 B';
+  if (b < 1024) return `${b} B`;
+  if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / 1048576).toFixed(2)} MB`;
+};
+
+export function HologramLabView() {
+  const activeModel = useStore(labStore, (s) => s.activeModel);
+  const activeBuffer = useStore(labStore, (s) => s.activeBuffer);
+  const missing = useStore(labStore, (s) => s.missingModelPrompt);
+  const savedModels = useStore(labStore, (s) => s.savedModels);
+  const renderMode = useStore(labStore, (s) => s.renderMode);
+  const autoRotate = useStore(labStore, (s) => s.autoRotate);
+  const gridVisible = useStore(labStore, (s) => s.gridVisible);
+  const resetTick = useStore(labStore, (s) => s.resetCameraTick);
+  const loading = useStore(labStore, (s) => s.loading);
+  const curios = useStore(vaultStore, (s) => s.curios);
+
+  const [dragging, setDragging] = useState(false);
+  const [linkTargetId, setLinkTargetId] = useState('');
+  const fileRef = useRef(null);
+  const reattachRef = useRef(null);
+
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) labActions.loadFile(file);
+  };
+
+  const handleLinkCurio = () => {
+    if (!activeModel || !linkTargetId) return;
+    const ref = toModelRef(activeModel);
+    vaultActions.attachModelToCurio(linkTargetId, ref);
+    labStore.setState({ activeModel: { ...activeModel, linkedCurioId: linkTargetId } });
+    vaultActions.toast(`Linked ${activeModel.name} to Curio & Knowledge Graph.`, 'success');
+  };
+
+  const handleSendToHerta = async () => {
+    if (!activeModel) return vaultActions.toast('Load a .stl/.glb model first.', 'warn');
+    const capture = await labActions.captureActiveView();
+    if (!capture) return vaultActions.toast('Could not capture 3D viewport.', 'error');
+    const m = capture.metadata;
+    const dims = m.dimensions ? `${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm` : 'unknown';
+    const metaText = `[3D HOLOGRAM LAB TELEMETRY]\nModel: ${m.name} (${String(m.format).toUpperCase()}, ${formatBytes(m.sizeBytes)})\nBounding Box: ${dims}\nTriangles: ${m.triangles?.toLocaleString?.() ?? 'unknown'} | Vertices: ${m.vertices?.toLocaleString?.() ?? 'unknown'} | Meshes: ${m.meshes ?? 'unknown'}\nRender Mode: ${m.renderMode}`;
+    updateSettings({ ui: { dockOpen: true } });
+    hertaActions.sendMessage(
+      'Inspect this rendered 3D model view and geometry telemetry. Give me a crisp first-principles DFM, structural stiffness, printability, and stress-concentration critique.',
+      { imageDataUrl: capture.dataUrl, metadataText },
+    );
+  };
+
+  const meta = activeModel?.meta;
+
+  return (
+    <div
+      className="relative w-full h-full flex flex-col overflow-hidden bg-void"
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+    >
+      {/* Top HUD Bar */}
+      <div className="shrink-0 z-10 p-2.5 border-b border-violet-500/20 bg-abyss/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center bg-void rounded-lg p-0.5 border border-slate-800">
+            {[['solid', 'Solid'], ['wireframe', 'Wireframe'], ['hologram', 'Hologram']].map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => labActions.setRenderMode(k)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                  renderMode === k ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50' : 'text-slate-400 hover:text-white border border-transparent'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => labActions.toggleAutoRotate()} className={`btn !py-1 !text-[10px] cursor-pointer ${autoRotate ? 'chip-active' : ''}`}>Orbit</button>
+          <button type="button" onClick={() => labActions.toggleGrid()} className={`btn !py-1 !text-[10px] cursor-pointer ${gridVisible ? 'chip-active' : ''}`}>Grid</button>
+          <button type="button" onClick={() => labActions.triggerResetCamera()} className="btn !py-1 !text-[10px] cursor-pointer">Reset</button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => fileRef.current?.click()} className="btn !py-1 !text-[10px] cursor-pointer">Upload .STL/.GLB</button>
+          <button type="button" onClick={() => labActions.loadCalibrationSample()} className="btn !py-1 !text-[10px] cursor-pointer">Load Sample</button>
+          {activeModel && curios.length > 0 && (
+            <div className="flex items-center gap-1">
+              <select
+                value={linkTargetId}
+                onChange={(e) => setLinkTargetId(e.target.value)}
+                className="input-hud !w-36 !py-1 !text-[10px] font-mono"
+              >
+                <option value="">Link to Curio...</option>
+                {curios.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+              <button type="button" disabled={!linkTargetId} onClick={handleLinkCurio} className="btn !py-1 !text-[10px] cursor-pointer">Link</button>
+            </div>
+          )}
+          <button type="button" onClick={handleSendToHerta} disabled={!activeModel} className="btn btn-primary !py-1.5 !text-[11px] glow-cyan cursor-pointer">
+            Send View to Herta
+          </button>
+          <input ref={fileRef} type="file" accept=".stl,.glb,.gltf" className="hidden" onChange={(e) => { labActions.loadFile(e.target.files?.[0]); e.target.value = ''; }} />
+        </div>
+      </div>
+
+      {/* Missing Local Binary Banner */}
+      {missing && (
+        <div className="shrink-0 z-10 mx-3 mt-2 p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <span className="font-mono text-amber-300 font-bold">Model Not Cached Locally:</span>{' '}
+            <span className="text-amber-100">Re-attach <code>{missing.modelRef.name}</code> to view the mesh linked to &ldquo;{missing.curioTitle}&rdquo;.</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={() => reattachRef.current?.click()} className="btn btn-gold !py-1 cursor-pointer">Re-attach File</button>
+            <button type="button" onClick={() => labActions.clearMissingPrompt()} className="btn !py-1 cursor-pointer">Dismiss</button>
+            <input
+              ref={reattachRef}
+              type="file"
+              accept=".stl,.glb,.gltf"
+              className="hidden"
+              onChange={(e) => {
+                labActions.loadFile(e.target.files?.[0], { targetId: missing.modelRef.id, linkToCurioId: missing.curioId });
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Viewport */}
+      <div className="relative flex-1 min-h-0">
+        {activeModel && activeBuffer ? (
+          <ThreeViewport
+            model={activeModel}
+            buffer={activeBuffer}
+            renderMode={renderMode}
+            autoRotate={autoRotate}
+            gridVisible={gridVisible}
+            resetCameraTick={resetTick}
+          />
+        ) : (
+          <div className="h-full flex items-center justify-center p-6">
+            <div className="glass hud-corners rounded-2xl p-8 max-w-md text-center space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-2xl glow-cyan">
+                🧊
+              </div>
+              <div className="space-y-1">
+                <span className="hud-label text-cyan-300">Holographic Engineering Lab</span>
+                <h2 className="text-lg font-extrabold text-white">Drop CAD Mesh (.STL / .GLB / .GLTF)</h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Fusion 360 exports load strictly in your browser (IndexedDB). Switch between Solid, Wireframe, and Fresnel Hologram shaders, inspect dimensions in mm, and send snapshots to Herta for DFM critique.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button type="button" onClick={() => fileRef.current?.click()} className="btn btn-primary cursor-pointer">Choose CAD File</button>
+                <button type="button" onClick={() => labActions.loadCalibrationSample()} className="btn cursor-pointer">Load Calibration Bracket</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Geometry Telemetry HUD */}
+        {activeModel && (
+          <div className="absolute bottom-3 left-3 glass-strong hud-corners rounded-xl p-3 text-[11px] font-mono space-y-1 min-w-56 pointer-events-none">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-cyan-300 font-bold truncate max-w-44">{activeModel.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[9px] uppercase">{renderMode}</span>
+            </div>
+            {meta?.dimensions ? (
+              <>
+                <div className="text-white">
+                  {meta.dimensions.x} × {meta.dimensions.y} × {meta.dimensions.z} <span className="text-slate-400">mm</span>
+                </div>
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>{meta.triangles.toLocaleString()} tris</span>
+                  <span>{meta.vertices.toLocaleString()} verts</span>
+                  <span>{formatBytes(activeModel.sizeBytes)}</span>
+                </div>
+              </>
+            ) : (
+              <div className="text-[10px] text-slate-400">{loading ? 'Parsing geometry...' : 'Computing bounding box...'}</div>
+            )}
+          </div>
+        )}
+
+        {/* Drag Overlay */}
+        {dragging && (
+          <div className="absolute inset-0 bg-violet-950/70 backdrop-blur-sm border-2 border-dashed border-cyan-400 flex items-center justify-center z-20 pointer-events-none">
+            <div className="text-center space-y-1">
+              <div className="text-2xl font-extrabold text-cyan-200 text-glow-cyan">DROP CAD FILE</div>
+              <div className="text-xs font-mono text-violet-200">.STL • .GLB • .GLTF</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Saved Local Models Strip */}
+      {savedModels.length > 0 && (
+        <div className="shrink-0 px-3 py-2 border-t border-slate-800/80 bg-abyss/80 flex items-center gap-2 overflow-x-auto">
+          <span className="hud-label shrink-0">Local Cache</span>
+          {savedModels.map((m) => (
+            <div
+              key={m.id}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] font-mono shrink-0 ${
+                activeModel?.id === m.id ? 'chip-active' : 'bg-void border-slate-800 text-slate-300'
+              }`}
+            >
+              <button type="button" onClick={() => labActions.loadSavedById(m.id)} className="hover:text-white truncate max-w-40 cursor-pointer">
+                {m.name}
+              </button>
+              <button type="button" onClick={() => labActions.deleteSavedModel(m.id)} className="text-slate-500 hover:text-rose-400 cursor-pointer">✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

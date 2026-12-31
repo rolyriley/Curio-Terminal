@@ -1,0 +1,207 @@
+import React, { useEffect, useState } from 'react';
+import { useStore } from '../../store/createStore.js';
+import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import {
+  settingsStore, updateSettings, clearGeminiKey, GEMINI_MODEL_PRESETS, SETTINGS_STORAGE_KEY,
+} from '../../services/settings.js';
+
+function checkMqttUrlLocal(url) {
+  const clean = String(url || '').trim();
+  if (!clean) return { level: 'none', warning: '' };
+  const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+  if (/^ws:\/\//i.test(clean)) {
+    return isHttps
+      ? { level: 'error', warning: 'Mixed-content block: insecure ws:// cannot connect from HTTPS (GitHub Pages). Use wss://<broker-host>:<port>/mqtt.' }
+      : { level: 'warn', warning: 'Insecure ws:// works on local HTTP only; HTTPS GitHub Pages blocks it. Prefer wss://.' };
+  }
+  if (/^wss:\/\//i.test(clean)) return { level: 'ok', warning: '' };
+  return { level: 'error', warning: 'Browser MQTT requires a WebSocket URL starting with wss:// (e.g. wss://broker.hivemq.com:8884/mqtt).' };
+}
+
+export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
+  const open = useStore(vaultStore, (s) => s.modal === 'settings');
+  const settings = useStore(settingsStore);
+
+  const [tab, setTab] = useState('ai');
+  const [showKey, setShowKey] = useState(false);
+  const [apiKey, setApiKey] = useState('');
+  const [model, setModel] = useState('gemini-2.5-flash');
+  const [mqttUrl, setMqttUrl] = useState('');
+  const [mqttUser, setMqttUser] = useState('');
+  const [mqttPass, setMqttPass] = useState('');
+  const [mqttTopics, setMqttTopics] = useState('');
+  const [mqttClientId, setMqttClientId] = useState('');
+  const [autoConnect, setAutoConnect] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setApiKey(settings.geminiApiKey);
+    setModel(settings.geminiModel);
+    setMqttUrl(settings.mqtt.url);
+    setMqttUser(settings.mqtt.username);
+    setMqttPass(settings.mqtt.password);
+    setMqttTopics(settings.mqtt.topics.join(', '));
+    setMqttClientId(settings.mqtt.clientId);
+    setAutoConnect(settings.mqtt.autoConnect);
+    setTestResult(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  if (!open) return null;
+
+  const urlCheck = mqttUrlValidator ? mqttUrlValidator(mqttUrl) : checkMqttUrlLocal(mqttUrl);
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    const topics = mqttTopics.split(',').map((t) => t.trim()).filter(Boolean);
+    updateSettings({
+      geminiApiKey: apiKey.trim(),
+      geminiModel: model.trim() || 'gemini-2.5-flash',
+      mqtt: { url: mqttUrl.trim(), username: mqttUser, password: mqttPass, topics, clientId: mqttClientId.trim(), autoConnect },
+    });
+    vaultActions.toast('Settings saved to localStorage.', 'success');
+    vaultActions.setModal(null);
+  };
+
+  const handleTest = async () => {
+    if (!onTestGemini || !apiKey.trim()) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const reply = await onTestGemini(apiKey.trim(), model.trim() || 'gemini-2.5-flash');
+      setTestResult({ ok: true, text: reply });
+    } catch (err) {
+      setTestResult({ ok: false, text: err.message || 'Connection failed.' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => vaultActions.setModal(null)}>
+      <form onSubmit={handleSave} className="glass-strong hud-corners rounded-2xl w-full max-w-lg p-5 space-y-4 animate-in max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <span className="hud-label">System Configuration</span>
+            <h2 className="text-lg font-extrabold text-white">Terminal Settings</h2>
+          </div>
+          <button type="button" onClick={() => vaultActions.setModal(null)} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 bg-void p-1 rounded-xl border border-slate-800">
+          <button type="button" onClick={() => setTab('ai')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'ai' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            ◈ Herta AI (BYOK)
+          </button>
+          <button type="button" onClick={() => setTab('mqtt')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'mqtt' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            📡 MQTT Bridge
+          </button>
+        </div>
+
+        {tab === 'ai' ? (
+          <div className="space-y-3">
+            <div className="p-3 rounded-xl bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200 leading-relaxed">
+              Your Gemini API key is stored <strong>strictly in browser localStorage</strong> (<code className="text-cyan-300">{SETTINGS_STORAGE_KEY}</code>). It is never uploaded to Firebase or committed to Git.
+            </div>
+            <div>
+              <label className="hud-label block mb-1">Gemini API Key</label>
+              <div className="flex gap-1.5">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="Enter your Gemini API key..."
+                  className="input-hud font-mono flex-1"
+                  autoComplete="off"
+                />
+                <button type="button" onClick={() => setShowKey((v) => !v)} className="btn cursor-pointer">{showKey ? 'Hide' : 'Show'}</button>
+                <button type="button" onClick={() => { setApiKey(''); clearGeminiKey(); }} className="btn btn-danger cursor-pointer">Clear</button>
+              </div>
+            </div>
+            <div>
+              <label className="hud-label block mb-1">Model ID</label>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {GEMINI_MODEL_PRESETS.map((p) => (
+                  <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-void border-slate-800 text-slate-400'}`}>
+                    {p}
+                  </button>
+                ))}
+              </div>
+              <input value={model} onChange={(e) => setModel(e.target.value)} className="input-hud font-mono text-xs" placeholder="gemini-2.5-flash" />
+            </div>
+            {onTestGemini && (
+              <div className="space-y-2">
+                <button type="button" disabled={testing || !apiKey.trim()} onClick={handleTest} className="btn cursor-pointer">
+                  {testing ? 'Testing...' : 'Test Gemini Connection'}
+                </button>
+                {testResult && (
+                  <p className={`text-xs font-mono p-2 rounded-lg border ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
+                    {testResult.text}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <label className="hud-label block mb-1">Broker WebSocket URL (wss://)</label>
+              <input
+                value={mqttUrl}
+                onChange={(e) => setMqttUrl(e.target.value)}
+                placeholder="wss://<broker-host>:8884/mqtt"
+                className="input-hud font-mono text-xs"
+              />
+              {urlCheck.level === 'error' && (
+                <p className="mt-1.5 text-[11px] font-mono text-rose-200 bg-rose-950/50 border border-rose-500/50 rounded-lg p-2">
+                  ⚠ {urlCheck.warning}
+                </p>
+              )}
+              {urlCheck.level === 'warn' && (
+                <p className="mt-1.5 text-[11px] font-mono text-amber-200 bg-amber-950/50 border border-amber-500/50 rounded-lg p-2">
+                  ⚠ {urlCheck.warning}
+                </p>
+              )}
+              {urlCheck.level === 'ok' && (
+                <p className="mt-1 text-[10px] font-mono text-emerald-300">✓ TLS WebSocket (HTTPS / GitHub Pages safe)</p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="hud-label block mb-1">Username</label>
+                <input value={mqttUser} onChange={(e) => setMqttUser(e.target.value)} className="input-hud font-mono text-xs" autoComplete="off" />
+              </div>
+              <div>
+                <label className="hud-label block mb-1">Password</label>
+                <input type="password" value={mqttPass} onChange={(e) => setMqttPass(e.target.value)} className="input-hud font-mono text-xs" autoComplete="off" />
+              </div>
+            </div>
+            <div>
+              <label className="hud-label block mb-1">Subscribed Topics (comma-separated)</label>
+              <input value={mqttTopics} onChange={(e) => setMqttTopics(e.target.value)} placeholder="esp32/#, curio/telemetry/#" className="input-hud font-mono text-xs" />
+            </div>
+            <div className="grid grid-cols-2 gap-2 items-end">
+              <div>
+                <label className="hud-label block mb-1">Client ID (optional)</label>
+                <input value={mqttClientId} onChange={(e) => setMqttClientId(e.target.value)} placeholder="auto-generated" className="input-hud font-mono text-xs" />
+              </div>
+              <label className="flex items-center gap-2 text-xs font-mono text-slate-300 pb-2 cursor-pointer">
+                <input type="checkbox" checked={autoConnect} onChange={(e) => setAutoConnect(e.target.checked)} />
+                <span>Auto-connect on boot</span>
+              </label>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              Credentials stay strictly in localStorage. Compatible with HiveMQ Cloud, EMQX Cloud, and TLS-wrapped Mosquitto WebSockets.
+            </p>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onClick={() => vaultActions.setModal(null)} className="btn cursor-pointer">Cancel</button>
+          <button type="submit" className="btn btn-primary cursor-pointer">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  );
+}

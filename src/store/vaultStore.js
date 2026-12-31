@@ -1,0 +1,437 @@
+import { createStore } from './createStore.js';
+import { CloudSync, bootCloudSync } from '../services/cloudSync.js';
+import {
+  DEFAULT_PROFILE, normalizeBackup, normalizeCurio, normalizeSector, uid, byCreatedDesc,
+} from '../lib/schema.js';
+import { COLOR_STYLES, getLevelFromXP, getRankName } from '../lib/constants.js';
+import { playSFX, setAudioEnabled } from '../lib/audio.js';
+
+export const vaultStore = createStore({
+  sectors: [],
+  curios: [],
+  queue: [],
+  countdowns: [],
+  profile: { ...DEFAULT_PROFILE },
+  syncStatus: { key: 'syncing', label: 'Connecting...' },
+  authUser: null,
+  firebaseConfigured: false,
+  centerTab: 'graph',
+  vaultSearch: '',
+  vaultSector: 'All',
+  vaultStatus: 'All',
+  vaultPinnedOnly: false,
+  inspectCurioId: null,
+  editingCurioId: null,
+  forgeDraft: null,
+  repairCurioId: null,
+  repairCombo: 0,
+  graphLocalRootId: null,
+  graphLocalDepth: 1,
+  highlightedNodeIds: [],
+  highlightQuery: '',
+  focusNodeId: null,
+  focusTick: 0,
+  modal: null,
+  scratchpadOpen: false,
+  confirmDialog: null,
+  toasts: [],
+});
+
+let booted = false;
+let scratchpadTimer = null;
+const set = (p) => vaultStore.setState(p);
+const get = () => vaultStore.getState();
+const saveProfile = (profile) => CloudSync.saveProfile(profile);
+
+function toast(message, type = 'info') {
+  const id = uid('toast');
+  set((s) => ({ toasts: [...s.toasts.slice(-4), { id, message, type }] }));
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3000);
+}
+
+function awardXP(amount, reason) {
+  const prev = get().profile;
+  const prevLvl = getLevelFromXP(prev.xp || 0);
+  const nextProfile = { ...prev, xp: (prev.xp || 0) + amount };
+  const newLvl = getLevelFromXP(nextProfile.xp);
+  set({ profile: nextProfile });
+  saveProfile(nextProfile);
+  if (newLvl > prevLvl) {
+    playSFX('levelup');
+    toast(`LEVEL UP! LV.${newLvl} // ${getRankName(newLvl)} (+${amount} XP)`, 'success');
+  } else if (reason) {
+    toast(`${reason} (+${amount} XP)`, 'success');
+  }
+}
+
+export const vaultActions = {
+  boot() {
+    if (booted) return;
+    booted = true;
+    bootCloudSync({
+      onData: (kind, payload) => {
+        if (kind === 'profile') {
+          setAudioEnabled(Boolean(payload?.soundEnabled));
+          set({ profile: { ...DEFAULT_PROFILE, ...payload } });
+        } else {
+          set({ [kind]: payload });
+        }
+      },
+      onStatus: (key, label) => {
+        const { configured } = CloudSync.getStatus();
+        set({ syncStatus: { key, label }, firebaseConfigured: configured });
+      },
+      onUser: (user) => {
+        const { configured } = CloudSync.getStatus();
+        set({ authUser: user || null, firebaseConfigured: configured });
+      },
+    });
+  },
+
+  toast,
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  setCenterTab: (tab) => set({ centerTab: tab }),
+  setModal: (modal) => set({ modal }),
+  setScratchpadOpen: (open) => set((s) => ({ scratchpadOpen: typeof open === 'boolean' ? open : !s.scratchpadOpen })),
+  setInspectCurioId: (id) => set({ inspectCurioId: id }),
+  setVaultFilter: (patch) => set(patch),
+  openConfirm: (title, message, onConfirm) => set({ confirmDialog: { title, message, onConfirm } }),
+  closeConfirm: () => set({ confirmDialog: null }),
+  awardXP,
+
+  toggleSound() {
+    const next = { ...get().profile, soundEnabled: !get().profile.soundEnabled };
+    setAudioEnabled(next.soundEnabled);
+    set({ profile: next });
+    if (next.soundEnabled) playSFX('click');
+    saveProfile(next);
+    toast(`Terminal Audio ${next.soundEnabled ? 'ON' : 'MUTED'}.`, 'info');
+  },
+
+  updateScratchpad(text) {
+    const next = { ...get().profile, scratchpad: text };
+    set({ profile: next });
+    clearTimeout(scratchpadTimer);
+    scratchpadTimer = setTimeout(() => saveProfile(get().profile), 700);
+  },
+
+  addSector(name, icon, color) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return null;
+    const exists = get().sectors.find((s) => s.name.toLowerCase() === cleanName.toLowerCase());
+    if (exists) {
+      toast(`Sector "${cleanName}" already exists.`, 'warn');
+      return exists;
+    }
+    const sector = normalizeSector({
+      id: uid('sec'),
+      name: cleanName,
+      icon: (icon || '◈').trim() || '◈',
+      color: COLOR_STYLES[color] ? color : 'sky',
+    });
+    set((s) => ({ sectors: [...s.sectors, sector] }));
+    CloudSync.saveSector(sector);
+    playSFX('click');
+    return sector;
+  },
+
+  deleteSector(id) {
+    const sec = get().sectors.find((s) => s.id === id);
+    if (!sec) return;
+    const affected = [];
+    const nextCurios = get().curios.map((c) => {
+      if (c.sectorId !== id) return c;
+      const updated = { ...c, sectorId: 'none', updatedAt: Date.now() };
+      affected.push(updated);
+      return updated;
+    });
+    set((s) => ({
+      sectors: s.sectors.filter((x) => x.id !== id),
+      curios: nextCurios,
+      vaultSector: s.vaultSector === id ? 'All' : s.vaultSector,
+    }));
+    CloudSync.deleteSector(id);
+    affected.forEach((c) => CloudSync.saveCurio(c));
+    toast(`Deleted Sector "${sec.name}".`, 'info');
+  },
+
+  forgeCurio(input) {
+    const linkedIds = [...new Set(Array.isArray(input.linkedIds) ? input.linkedIds.filter(Boolean) : [])];
+    const tags = Array.isArray(input.tags)
+      ? [...new Set(input.tags.map((t) => String(t).trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]
+      : [];
+    const curio = normalizeCurio({
+      id: uid('curio'),
+      title: String(input.title || '').trim(),
+      sectorId: input.sectorId || 'none',
+      template: input.template || 'study',
+      rarity: input.rarity || 'common',
+      status: 'corrupted',
+      drillable: input.drillable !== false,
+      streak: 0,
+      pinned: false,
+      lore: String(input.lore || '').trim(),
+      examSpec: String(input.examSpec || '').trim(),
+      negativeTrap: String(input.negativeTrap || '').trim(),
+      tags,
+      linkedIds,
+      modelRef: input.modelRef || null,
+      origin: input.origin === 'herta' ? 'herta' : 'manual',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const targetsToSync = [];
+    const updatedList = get().curios.map((item) => {
+      if (!linkedIds.includes(item.id) || item.linkedIds.includes(curio.id)) return item;
+      const upd = { ...item, linkedIds: [...item.linkedIds, curio.id], updatedAt: Date.now() };
+      targetsToSync.push(upd);
+      return upd;
+    });
+    set({ curios: [curio, ...updatedList].sort(byCreatedDesc), editingCurioId: null, forgeDraft: null });
+    CloudSync.saveCurio(curio);
+    targetsToSync.forEach((t) => CloudSync.saveCurio(t));
+    playSFX('forge');
+    awardXP(25, `Forged "${curio.title}"`);
+    return curio;
+  },
+
+  updateCurio(id, patch) {
+    let saved = null;
+    const next = get().curios.map((c) => {
+      if (c.id !== id) return c;
+      saved = normalizeCurio({ ...c, ...patch, id: c.id, updatedAt: Date.now() });
+      return saved;
+    });
+    if (!saved) return null;
+    set({ curios: next });
+    CloudSync.saveCurio(saved);
+    return saved;
+  },
+
+  deleteCurio(id) {
+    const updatedOthers = [];
+    const next = get().curios
+      .filter((c) => c.id !== id)
+      .map((c) => {
+        if (!c.linkedIds?.includes(id)) return c;
+        const u = { ...c, linkedIds: c.linkedIds.filter((lid) => lid !== id), updatedAt: Date.now() };
+        updatedOthers.push(u);
+        return u;
+      });
+    set((s) => ({
+      curios: next,
+      inspectCurioId: s.inspectCurioId === id ? null : s.inspectCurioId,
+      repairCurioId: s.repairCurioId === id ? null : s.repairCurioId,
+      graphLocalRootId: s.graphLocalRootId === id ? null : s.graphLocalRootId,
+    }));
+    CloudSync.deleteCurio(id);
+    updatedOthers.forEach((c) => CloudSync.saveCurio(c));
+    toast('Curio removed.', 'info');
+  },
+
+  togglePinCurio(id) {
+    const c = get().curios.find((x) => x.id === id);
+    if (!c) return;
+    playSFX('click');
+    vaultActions.updateCurio(id, { pinned: !c.pinned });
+  },
+
+  toggleCurioStatus(id) {
+    const c = get().curios.find((x) => x.id === id);
+    if (!c) return;
+    const nextStatus = c.status === 'corrupted' ? 'repaired' : 'corrupted';
+    vaultActions.updateCurio(id, { status: nextStatus, streak: nextStatus === 'corrupted' ? 0 : c.streak });
+    toast(`Curio marked as ${nextStatus.toUpperCase()}.`, 'info');
+  },
+
+  toggleCurioWireLink(idA, idB) {
+    if (idA === idB) return;
+    const a = get().curios.find((x) => x.id === idA);
+    const b = get().curios.find((x) => x.id === idB);
+    if (!a || !b) return;
+    const unlink = a.linkedIds.includes(idB);
+    if (unlink) {
+      vaultActions.updateCurio(idA, { linkedIds: a.linkedIds.filter((x) => x !== idB) });
+      vaultActions.updateCurio(idB, { linkedIds: b.linkedIds.filter((x) => x !== idA) });
+      toast(`Unlinked "${a.title}" and "${b.title}".`, 'info');
+    } else {
+      vaultActions.updateCurio(idA, { linkedIds: [...new Set([...a.linkedIds, idB])] });
+      vaultActions.updateCurio(idB, { linkedIds: [...new Set([...b.linkedIds, idA])] });
+      playSFX('forge');
+      awardXP(5, `Linked "${a.title}" ↔ "${b.title}"`);
+    }
+  },
+
+  attachModelToCurio: (curioId, modelRef) => vaultActions.updateCurio(curioId, { modelRef: modelRef || null }),
+
+  gradeRepair(id, rating) {
+    const c = get().curios.find((x) => x.id === id);
+    if (!c) return;
+    const combo = get().repairCombo;
+    if (rating === 'good') {
+      const nextCombo = combo + 1;
+      set({ repairCombo: nextCombo });
+      vaultActions.updateCurio(id, { status: 'repaired', streak: (c.streak || 0) + 1 });
+      playSFX('repair');
+      awardXP(15 + Math.min(nextCombo * 2, 20), `Repaired "${c.title}"`);
+    } else if (rating === 'shaky') {
+      set({ repairCombo: Math.max(0, combo - 1) });
+      vaultActions.updateCurio(id, { status: 'corrupted' });
+      playSFX('click');
+      awardXP(5, 'Partial recall — kept in queue');
+    } else {
+      set({ repairCombo: 0 });
+      vaultActions.updateCurio(id, { status: 'corrupted', streak: 0 });
+      playSFX('miss');
+      toast('Still Corrupted — Re-queued for another pass.', 'error');
+    }
+  },
+
+  corruptAllDrillable() {
+    const updated = [];
+    const next = get().curios.map((c) => {
+      if (c.drillable === false) return c;
+      const u = { ...c, status: 'corrupted', streak: 0, updatedAt: Date.now() };
+      updated.push(u);
+      return u;
+    });
+    set({ curios: next, repairCombo: 0 });
+    updated.forEach((c) => CloudSync.saveCurio(c));
+    toast('All drillable Curios reset for pre-exam sweep.', 'warn');
+  },
+
+  wipeVault() {
+    set({
+      sectors: [], curios: [], queue: [], countdowns: [],
+      profile: { ...DEFAULT_PROFILE },
+      vaultSector: 'All', repairCurioId: null, graphLocalRootId: null, inspectCurioId: null,
+    });
+    setAudioEnabled(false);
+    CloudSync.wipeAllData();
+    toast('Vault wiped completely blank.', 'info');
+  },
+
+  addQueueItem(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const item = { id: uid('q'), text: clean, createdAt: Date.now() };
+    set((s) => ({ queue: [item, ...s.queue] }));
+    CloudSync.saveQueueItem(item);
+    playSFX('click');
+    toast('Parked in Curiosity Queue.', 'info');
+  },
+
+  removeQueueItem(id) {
+    set((s) => ({ queue: s.queue.filter((q) => q.id !== id) }));
+    CloudSync.deleteQueueItem(id);
+  },
+
+  promoteQueueToForge(id) {
+    const q = get().queue.find((x) => x.id === id);
+    if (!q) return;
+    vaultActions.removeQueueItem(id);
+    set({ editingCurioId: null, forgeDraft: { title: q.text, template: 'insight' }, centerTab: 'forge' });
+  },
+
+  addCountdown(title, date) {
+    const clean = String(title || '').trim();
+    if (!clean || !date) return;
+    const cd = { id: uid('cd'), title: clean, date };
+    set((s) => ({ countdowns: [...s.countdowns, cd] }));
+    CloudSync.saveCountdown(cd);
+    playSFX('click');
+  },
+
+  deleteCountdown(id) {
+    set((s) => ({ countdowns: s.countdowns.filter((cd) => cd.id !== id) }));
+    CloudSync.deleteCountdown(id);
+  },
+
+  restoreFromBackup(parsed) {
+    const norm = normalizeBackup(parsed);
+    const nextProfile = norm.profile || get().profile;
+    const nextState = {
+      sectors: norm.sectors, curios: norm.curios, queue: norm.queue,
+      countdowns: norm.countdowns, profile: nextProfile,
+    };
+    set({
+      ...nextState,
+      vaultSector: 'All', vaultStatus: 'All', vaultSearch: '', vaultPinnedOnly: false,
+      repairCurioId: null, graphLocalRootId: null, inspectCurioId: null, editingCurioId: null,
+    });
+    setAudioEnabled(Boolean(nextProfile.soundEnabled));
+    CloudSync.replaceAllData(nextState);
+    playSFX('forge');
+    toast(`Restored ${norm.curios.length} Curios & ${norm.sectors.length} Sectors (${norm.format}).`, 'success');
+    return { format: norm.format, curiosCount: norm.curios.length, sectorsCount: norm.sectors.length };
+  },
+
+  async signOutLocalReset() {
+    await CloudSync.signOutUser();
+    set({
+      sectors: [], curios: [], queue: [], countdowns: [],
+      profile: { ...DEFAULT_PROFILE },
+      vaultSector: 'All', repairCurioId: null, graphLocalRootId: null, inspectCurioId: null,
+    });
+    setAudioEnabled(false);
+    toast('Signed out of this device.', 'info');
+  },
+
+  highlightGraphNodes(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const { curios, sectors } = get();
+    const matchedIds = [];
+    const matchedTitles = [];
+    curios.forEach((c) => {
+      const hay = [c.title, c.lore, c.examSpec, c.negativeTrap, c.status, ...(c.tags || []), c.modelRef?.name || '']
+        .join(' ').toLowerCase();
+      if (!q || hay.includes(q)) {
+        matchedIds.push(c.id);
+        matchedTitles.push(c.title);
+      }
+      if (c.modelRef && q && c.modelRef.name.toLowerCase().includes(q)) matchedIds.push(`model:${c.modelRef.id}`);
+    });
+    sectors.forEach((sec) => {
+      if (q && sec.name.toLowerCase().includes(q)) {
+        matchedIds.push(`sector:${sec.id}`);
+        matchedTitles.push(sec.name);
+      }
+    });
+    const unique = [...new Set(matchedIds)];
+    set({
+      centerTab: 'graph',
+      highlightedNodeIds: unique,
+      highlightQuery: String(query || '').trim(),
+      focusNodeId: unique[0] || null,
+      focusTick: Date.now(),
+    });
+    return { matchedIds: unique, matchedTitles: [...new Set(matchedTitles)] };
+  },
+
+  clearGraphHighlight: () => set({ highlightedNodeIds: [], highlightQuery: '', focusNodeId: null }),
+  openLocalGraph: (curioId) => set({ inspectCurioId: null, graphLocalRootId: curioId, graphLocalDepth: 1, centerTab: 'graph' }),
+  cycleLocalGraphDepth: () => set((s) => ({ graphLocalDepth: s.graphLocalDepth === 1 ? 2 : 1 })),
+  exitLocalGraph: () => set({ graphLocalRootId: null }),
+  jumpToRepair: (curioId) => set({ inspectCurioId: null, repairCurioId: curioId, centerTab: 'repair' }),
+  editCurio: (curioId) => set({ inspectCurioId: null, editingCurioId: curioId, forgeDraft: null, centerTab: 'forge' }),
+  forgeFromGhostTitle: (title) => set({ inspectCurioId: null, editingCurioId: null, forgeDraft: { title }, centerTab: 'forge' }),
+  cancelForgeEdit: () => set({ editingCurioId: null, forgeDraft: null }),
+  setRepairCurioId: (id) => set({ repairCurioId: id }),
+
+  scratchpadToQueue() {
+    const text = (get().profile.scratchpad || '').trim();
+    if (!text) return toast('Scratchpad is empty.', 'info');
+    vaultActions.addQueueItem(text.slice(0, 220));
+  },
+
+  scratchpadToForge() {
+    const text = (get().profile.scratchpad || '').trim();
+    const lines = text.split('\n').filter(Boolean);
+    set({
+      scratchpadOpen: false,
+      editingCurioId: null,
+      forgeDraft: text ? { title: (lines[0] || '').slice(0, 70), lore: text } : null,
+      centerTab: 'forge',
+    });
+  },
+};
