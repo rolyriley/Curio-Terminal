@@ -6,7 +6,8 @@ import { vaultActions } from '../../store/vaultStore.js';
 import { MessageBubble } from './MessageBubble.jsx';
 
 const QUICK_CHIPS = [
-  { label: '⚡ Forge Curio', prompt: 'Help me forge a concise first-principles Curio about: ' , send: false },
+  { label: '🔍 Audit Curios', prompt: 'Read my Curios and check their factual accuracy, formulas, and traps from first principles.', send: true },
+  { label: '⚡ Forge Curio', prompt: 'Help me forge a concise first-principles Curio about: ', send: false },
   { label: '🕸 Map Corrupted', prompt: 'Highlight my corrupted Curios on the knowledge graph and tell me which one to drill first.', send: true },
   { label: '🧊 Inspect 3D Model', prompt: 'Inspect the active 3D model in the Hologram Lab and give me a sharp DFM and structural critique.', send: true },
   { label: '📡 Hardware Check', prompt: 'Summarize the current MQTT hardware telemetry state and flag anything unusual.', send: true },

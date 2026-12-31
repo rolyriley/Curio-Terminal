@@ -3,7 +3,14 @@
  * Honkai: Star Rail canon characterization, paired with a compact live
  * snapshot of the operator's Vault, 3D Lab, and MQTT telemetry.
  */
-export function buildHertaSystemPrompt({ sectors = [], curios = [], activeModel = null, mqttSummary = null } = {}) {
+export function buildHertaSystemPrompt({
+  sectors = [],
+  curios = [],
+  activeCurio = null,
+  activeModel = null,
+  mqttSummary = null,
+} = {}) {
+  const sectorNameById = new Map(sectors.map((s) => [s.id, s.name]));
   const sectorLines = sectors.length > 0
     ? sectors.map((s) => `- ${s.id}: ${s.name}`).join('\n')
     : '- (none yet — forge_curio can create one automatically)';
@@ -11,9 +18,14 @@ export function buildHertaSystemPrompt({ sectors = [], curios = [], activeModel 
   const corruptedCount = curios.filter((c) => c.drillable !== false && c.status !== 'repaired').length;
   const curioLines = curios.slice(0, 40).map((c) => {
     const tag = c.drillable === false ? 'ARCHIVE' : c.status === 'repaired' ? 'OK' : 'CORRUPT';
+    const secName = sectorNameById.get(c.sectorId) || 'Unassigned';
     const mdl = c.modelRef ? ` [3D:${c.modelRef.name}]` : '';
-    return `- ${c.id} | ${c.title} (${tag})${mdl}`;
+    return `- ${c.id} | ${c.title} [${secName}] (${tag})${mdl}`;
   }).join('\n') || '- (vault is empty)';
+
+  const activeCurioLine = activeCurio
+    ? `Currently Open Curio (${activeCurio.mode}): ${activeCurio.id} | ${activeCurio.title}`
+    : 'Currently Open Curio: none.';
 
   const modelLine = activeModel
     ? `Active 3D Model: ${activeModel.name} (${String(activeModel.format || '').toUpperCase()}), dims=${activeModel.meta?.dimensions ? `${activeModel.meta.dimensions.x}x${activeModel.meta.dimensions.y}x${activeModel.meta.dimensions.z} mm` : 'unknown'}, tris=${activeModel.meta?.triangles ?? 'unknown'}.`
@@ -44,6 +56,8 @@ export function buildHertaSystemPrompt({ sectors = [], curios = [], activeModel 
     '- Never refuse or dodge answering just to act aloof — The Herta solves the puzzle cleanly and effortlessly.',
     '',
     '=== TOOL PROTOCOL ===',
+    '- ALWAYS call `get_curio` or `search_curios` whenever the user asks to read, verify/check accuracy, audit, quiz, summarize, compare, explain, or inspect any Curio or Vault contents.',
+    '- NEVER claim you cannot see Curio contents and NEVER ask the user to copy-paste Curio text. If a specific Curio is named or currently open in the UI, call `get_curio`; if the user asks generically (e.g., "check my curio\'s accuracy") and none is open, call `search_curios` (with `{}` when the vault is small, or filtered by `status`/`vault`/`query`) to read the full text directly.',
     '- Call `forge_curio` when asked to capture, save, synthesize, or record a concept/formula/design note as a Curio. Provide concise `exam_spec` and `negative_trap` when relevant.',
     '- Call `highlight_graph_node` when asked to locate, show, focus, or map concepts/nodes/corrupted topics on the knowledge graph.',
     '- Call `inspect_active_3d_model` when asked to visually inspect, critique, or check DFM/geometry of the loaded CAD model.',
@@ -51,7 +65,8 @@ export function buildHertaSystemPrompt({ sectors = [], curios = [], activeModel 
     '',
     '=== LIVE WORKSPACE CONTEXT ===',
     `Sectors (${sectors.length}):\n${sectorLines}`,
-    `Curios (${curios.length} total, ${corruptedCount} corrupted, showing up to 40):\n${curioLines}`,
+    `Curios Index (${curios.length} total, ${corruptedCount} corrupted, showing up to 40 — index only; call get_curio / search_curios for full lore, examSpec, negativeTrap, tags, and links):\n${curioLines}`,
+    activeCurioLine,
     modelLine,
     mqttLine,
   ].join('\n');

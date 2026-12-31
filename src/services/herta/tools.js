@@ -7,8 +7,43 @@
  * Safety Gate modal.
  */
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { getActiveUiCurio, lookupCurio, queryCurios } from './curioQuery.js';
 
 export const HERTA_INTERACTION_TOOLS = [
+  {
+    type: 'function',
+    name: 'get_curio',
+    description: 'Read the full contents of a specific Curio (lore/explanation, examSpec, negativeTrap, tags, sector, status, streak, outgoingLinks, backlinks, unresolvedWikiLinks, linked 3D model metadata). Omit identifier to read whichever Curio is currently open in the UI.',
+    parameters: {
+      type: 'object',
+      properties: {
+        identifier: {
+          type: 'string',
+          description: 'Curio ID, exact title, or partial title/keywords. Optional when a Curio is open in the UI or only one Curio exists.',
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    name: 'search_curios',
+    description: 'Search, list, and read full contents of matching Curios across the vault. Use empty parameters to inspect all Curios in a small vault, or filter by keyword, vault/sector, status, tag, or pinned flag.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Optional keyword or phrase matched against title, lore, examSpec, negativeTrap, tags, sector name, or linked 3D model name.' },
+        vault: { type: 'string', description: 'Optional Sector/Vault name or ID ("unassigned" for Curios without a sector, "all" for no filter).' },
+        status: {
+          type: 'string',
+          enum: ['all', 'corrupted', 'repaired', 'archive'],
+          description: 'Optional drill status filter.',
+        },
+        tag: { type: 'string', description: 'Optional tag filter (with or without leading #).' },
+        pinned_only: { type: 'boolean', description: 'If true, only return starred/pinned Curios.' },
+        limit: { type: 'integer', description: 'Maximum Curios to return (1–25, default 10).' },
+      },
+    },
+  },
   {
     type: 'function',
     name: 'forge_curio',
@@ -78,6 +113,35 @@ function extractDefaultSpec(content) {
 export async function executeHertaTool(call, bridges = {}) {
   const name = call?.name;
   const args = call?.args && typeof call.args === 'object' ? call.args : {};
+
+  if (name === 'get_curio') {
+    const state = vaultStore.getState();
+    const active = getActiveUiCurio(state);
+    return {
+      response: lookupCurio({
+        curios: state.curios,
+        sectors: state.sectors,
+        identifier: args.identifier,
+        activeCurioId: active?.id || null,
+      }),
+    };
+  }
+
+  if (name === 'search_curios') {
+    const state = vaultStore.getState();
+    return {
+      response: queryCurios({
+        curios: state.curios,
+        sectors: state.sectors,
+        query: args.query,
+        vault: args.vault,
+        status: args.status,
+        tag: args.tag,
+        pinnedOnly: Boolean(args.pinned_only),
+        limit: args.limit,
+      }),
+    };
+  }
 
   if (name === 'forge_curio') {
     const state = vaultStore.getState();

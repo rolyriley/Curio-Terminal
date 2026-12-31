@@ -2,6 +2,7 @@ import { createStore } from './createStore.js';
 import { vaultStore } from './vaultStore.js';
 import { settingsStore, DEFAULT_GEMINI_MODEL } from '../services/settings.js';
 import { buildHertaSystemPrompt } from '../services/herta/persona.js';
+import { getActiveUiCurio } from '../services/herta/curioQuery.js';
 import { streamHertaTurn } from '../services/herta/client.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
@@ -18,7 +19,7 @@ export const hertaStore = createStore({
     {
       id: 'welcome',
       role: 'herta',
-      text: 'Oh? I stepped away from the Clock Tower personally instead of sending a puppet — so make it worth my while. Pitch a real problem, or tell me to **forge a Curio**, **map corrupted nodes**, **inspect a 3D model**, or **draft a safe MQTT command**.',
+      text: 'Oh? I stepped away from the Clock Tower personally instead of sending a puppet — so make it worth my while. Pitch a real problem, or tell me to **audit or forge a Curio**, **map corrupted nodes**, **inspect a 3D model**, or **draft a safe MQTT command**.',
       toolCalls: [],
       streaming: false,
       error: null,
@@ -109,9 +110,15 @@ export const hertaActions = {
     }
 
     const vs = vaultStore.getState();
+    const activeRef = getActiveUiCurio(vs);
+    const activeRecord = activeRef ? vs.curios.find((c) => c.id === activeRef.id) : null;
+    const activeCurio = activeRecord
+      ? { id: activeRecord.id, title: activeRecord.title, mode: activeRef.mode }
+      : null;
     const systemInstruction = buildHertaSystemPrompt({
       sectors: vs.sectors,
       curios: vs.curios,
+      activeCurio,
       activeModel: bridges.getActiveModelMeta?.() || null,
       mqttSummary: bridges.getMqttSummary?.() || null,
     });

@@ -3,6 +3,8 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { getSectorStyle, TEMPLATES, UNASSIGNED_SECTOR } from '../../lib/constants.js';
 import { computeLinks } from '../../lib/wikilinks.js';
+import { hertaActions } from '../../store/hertaStore.js';
+import { updateSettings } from '../../services/settings.js';
 import { RichText } from '../common/RichText.jsx';
 
 export function InspectModal({ onOpenModel }) {
@@ -159,6 +161,19 @@ export function InspectModal({ onOpenModel }) {
             )}
             <button type="button" onClick={() => vaultActions.openLocalGraph(c.id)} className="btn !text-violet-300 !border-violet-500/40 cursor-pointer">
               🕸 Local Graph
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                vaultActions.setInspectCurioId(null);
+                updateSettings({ ui: { dockOpen: true } });
+                hertaActions.sendMessage(
+                  `Read my Curio "${c.title}" (ID: ${c.id}) and audit its explanation, exam spec, and negative trap from first principles.`,
+                );
+              }}
+              className="btn !text-cyan-200 !border-cyan-400/45 bg-cyan-500/10 hover:bg-cyan-500/20 cursor-pointer"
+            >
+              ◈ Audit with Herta
             </button>
           </div>
 
