@@ -46,7 +46,7 @@ export function MessageBubble({ msg }) {
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
       <div className="text-[9px] font-mono uppercase tracking-wider text-slate-500 mb-0.5 px-1">
-        {isUser ? 'Operator' : 'Madam Herta // #83'}
+        {isUser ? 'Operator' : 'The Herta // #83'}
       </div>
       <div
         className={`max-w-[92%] rounded-2xl px-3 py-2.5 border ${
@@ -66,7 +66,7 @@ export function MessageBubble({ msg }) {
         {msg.streaming && !msg.text && (
           <span className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300">
             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-            Computing...
+            Interpreting...
           </span>
         )}
         {msg.error && (

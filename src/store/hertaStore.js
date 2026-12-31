@@ -18,7 +18,7 @@ export const hertaStore = createStore({
     {
       id: 'welcome',
       role: 'herta',
-      text: 'Herta-OS online. Try not to bore me with trivial questions — ask me to **forge a Curio**, **map corrupted nodes**, **inspect a 3D model**, or **draft a safe MQTT command**.',
+      text: 'Oh? I stepped away from the Clock Tower personally instead of sending a puppet — so make it worth my while. Pitch a real problem, or tell me to **forge a Curio**, **map corrupted nodes**, **inspect a 3D model**, or **draft a safe MQTT command**.',
       toolCalls: [],
       streaming: false,
       error: null,
@@ -47,7 +47,7 @@ export const hertaActions = {
         {
           id: uid('msg'),
           role: 'herta',
-          text: 'Session wiped. My time is valuable, so make the next question count.',
+          text: 'Cleared. Bring me something bold before I hand this terminal back to a puppet~',
           toolCalls: [],
           streaming: false,
           error: null,
@@ -155,7 +155,7 @@ export const hertaActions = {
         })),
       });
 
-      patchBot((m) => ({ ...m, streaming: false, text: m.text || (m.toolCalls.length > 0 ? 'Done.' : '') }));
+      patchBot((m) => ({ ...m, streaming: false, text: m.text || (m.toolCalls.length > 0 ? 'Evidently, handled.' : '') }));
       hertaStore.setState({
         previousInteractionId: interactionId || null,
         previousModel: activeModelId,

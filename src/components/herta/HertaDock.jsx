@@ -52,7 +52,7 @@ export function HertaDock() {
             #83
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-white truncate">Herta AI Terminal</div>
+            <div className="text-xs font-bold text-white truncate">The Herta // Terminal</div>
             <div className="text-[10px] font-mono text-slate-400 truncate flex items-center gap-1.5">
               <span className={`w-1.5 h-1.5 rounded-full ${geminiKey ? 'bg-emerald-400' : 'bg-amber-400'}`} />
               <span className="truncate">{geminiKey ? model : 'BYOK key missing'}</span>
@@ -73,7 +73,7 @@ export function HertaDock() {
       {!geminiKey && (
         <div className="mx-3 mt-3 p-3 rounded-xl bg-amber-950/35 border border-amber-500/45 space-y-2 shrink-0">
           <p className="text-[11px] text-amber-100 leading-relaxed">
-            &ldquo;Provide your own Gemini API key in Settings — I don&rsquo;t subsidize your compute.&rdquo;
+            &ldquo;Bring your own Gemini API key in Settings. Even an Emanator of Erudition isn&rsquo;t running a charity for your compute.&rdquo;
           </p>
           <button type="button" onClick={() => vaultActions.setModal('settings')} className="btn btn-gold w-full !py-1 !text-[10px] cursor-pointer">
             Open Settings → Herta AI (BYOK)
@@ -114,7 +114,7 @@ export function HertaDock() {
                 submit();
               }
             }}
-            placeholder="Command Herta... (Enter to send)"
+            placeholder="Pitch something interesting to The Herta... (Enter to send)"
             className="input-hud flex-1 !py-2 !text-xs resize-none"
           />
           {isStreaming ? (

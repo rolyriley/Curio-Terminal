@@ -38,7 +38,7 @@ export function SafetyGateModal() {
 
         <div className="flex items-center gap-2 text-[10px] font-mono">
           <span className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/45 text-violet-200">
-            {pending.source === 'herta' ? 'SOURCE: HERTA AI PROPOSAL' : 'SOURCE: OPERATOR MANUAL PROPOSAL'}
+            {pending.source === 'herta' ? 'SOURCE: THE HERTA PROPOSAL' : 'SOURCE: OPERATOR MANUAL PROPOSAL'}
           </span>
           <span className="text-slate-400">Auto-execution is permanently disabled.</span>
         </div>

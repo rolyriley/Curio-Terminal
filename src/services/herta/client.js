@@ -162,7 +162,7 @@ export async function testGeminiConnection(apiKey, model) {
   try {
     const res = await ai.interactions.create({
       model: model || DEFAULT_GEMINI_MODEL,
-      input: 'Reply with exactly: Herta-OS link nominal.',
+      input: 'Reply with exactly: THE Herta is online. Try to keep up.',
       store: false,
     });
     return (extractInteractionText(res) || 'Connected.').slice(0, 120);
