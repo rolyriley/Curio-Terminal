@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { labStore, labActions } from '../../store/labStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
-import { hertaActions } from '../../store/hertaStore.js';
+import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { updateSettings } from '../../services/settings.js';
 import { toModelRef } from '../../services/modelStorage.js';
 import { ThreeViewport } from './ThreeViewport.jsx';
@@ -27,9 +27,11 @@ export function HologramLabView() {
   const loading = useStore(labStore, (s) => s.loading);
   const error = useStore(labStore, (s) => s.error);
   const curios = useStore(vaultStore, (s) => s.curios);
+  const isHertaStreaming = useStore(hertaStore, (s) => s.isStreaming);
 
   const [dragging, setDragging] = useState(false);
   const [linkTargetId, setLinkTargetId] = useState('');
+  const [sending, setSending] = useState(false);
   const fileRef = useRef(null);
   const reattachRef = useRef(null);
 
@@ -60,16 +62,29 @@ export function HologramLabView() {
 
   const handleSendToHerta = async () => {
     if (!activeModel) return vaultActions.toast('Load a .stl/.glb model first.', 'warn');
-    const capture = await labActions.captureActiveView();
-    if (!capture) return vaultActions.toast('Could not capture 3D viewport.', 'error');
-    const m = capture.metadata;
-    const dims = m.dimensions ? `${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm` : 'unknown';
-    const metaText = `[3D HOLOGRAM LAB TELEMETRY]\nModel: ${m.name} (${String(m.format).toUpperCase()}, ${formatBytes(m.sizeBytes)})\nBounding Box: ${dims}\nTriangles: ${m.triangles?.toLocaleString?.() ?? 'unknown'} | Vertices: ${m.vertices?.toLocaleString?.() ?? 'unknown'} | Meshes: ${m.meshes ?? 'unknown'}\nRender Mode: ${m.renderMode}`;
-    updateSettings({ ui: { dockOpen: true } });
-    hertaActions.sendMessage(
-      'Inspect this rendered 3D model view and geometry telemetry. Give me a crisp first-principles DFM, structural stiffness, printability, and stress-concentration critique.',
-      { imageDataUrl: capture.dataUrl, metadataText },
-    );
+    if (hertaStore.getState().isStreaming) {
+      return vaultActions.toast('The Herta is still responding — wait a moment or click Stop.', 'warn');
+    }
+    setSending(true);
+    try {
+      const capture = await labActions.captureActiveView();
+      if (!capture) return vaultActions.toast('Could not capture 3D viewport.', 'error');
+      const m = capture.metadata;
+      const dims = m.dimensions ? `${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm` : 'unknown';
+      const metadataText = `[3D HOLOGRAM LAB TELEMETRY]\nModel: ${m.name} (${String(m.format).toUpperCase()}, ${formatBytes(m.sizeBytes)})\nBounding Box: ${dims}\nTriangles: ${m.triangles?.toLocaleString?.() ?? 'unknown'} | Vertices: ${m.vertices?.toLocaleString?.() ?? 'unknown'} | Meshes: ${m.meshes ?? 'unknown'}\nRender Mode: ${m.renderMode}`;
+      updateSettings({ ui: { dockOpen: true } });
+      const sendPromise = hertaActions.sendMessage(
+        'Inspect this rendered 3D model view and geometry telemetry. Give me a crisp first-principles DFM, structural stiffness, printability, and stress-concentration critique.',
+        { imageDataUrl: capture.dataUrl, metadataText },
+      );
+      sendPromise?.catch?.((err) => {
+        vaultActions.toast(`Failed to send 3D view: ${err?.message || err}`, 'error');
+      });
+    } catch (err) {
+      vaultActions.toast(`Failed to send 3D view: ${err?.message || err}`, 'error');
+    } finally {
+      setSending(false);
+    }
   };
 
   const meta = activeModel?.meta;
@@ -119,8 +134,13 @@ export function HologramLabView() {
               <button type="button" disabled={!linkTargetId} onClick={handleLinkCurio} className="btn !py-1 !text-[10px] cursor-pointer">Link</button>
             </div>
           )}
-          <button type="button" onClick={handleSendToHerta} disabled={!activeModel} className="btn btn-primary !py-1.5 !text-[11px] glow-cyan cursor-pointer">
-            Send View to Herta
+          <button
+            type="button"
+            onClick={handleSendToHerta}
+            disabled={!activeModel || sending || isHertaStreaming}
+            className="btn btn-primary !py-1.5 !text-[11px] glow-cyan cursor-pointer"
+          >
+            {sending ? 'Capturing...' : 'Send View to Herta'}
           </button>
           <input ref={fileRef} type="file" accept=".stl,.glb,.gltf" className="hidden" onChange={(e) => { labActions.loadFile(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
