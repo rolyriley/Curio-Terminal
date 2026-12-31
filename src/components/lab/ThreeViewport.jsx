@@ -19,9 +19,11 @@ function disposeObjectTree(obj, sharedSet) {
   });
 }
 
-export function ThreeViewport({ model, buffer, renderMode, autoRotate, gridVisible, resetCameraTick }) {
+export function ThreeViewport({ model, buffer, loadSeq, renderMode, autoRotate, gridVisible, resetCameraTick }) {
   const hostRef = useRef(null);
   const stateRef = useRef(null);
+  const renderModeRef = useRef(renderMode);
+  renderModeRef.current = renderMode;
 
   // Initialize Three.js scene once
   useEffect(() => {
@@ -139,19 +141,28 @@ export function ThreeViewport({ model, buffer, renderMode, autoRotate, gridVisib
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load model buffer whenever active model/buffer changes
+  // Load model buffer whenever active model/buffer/loadSeq changes
   useEffect(() => {
     const st = stateRef.current;
-    if (!st || !model || !buffer) return;
+    if (!st || !model || !buffer) return undefined;
 
-    if (st.rootGroup) {
-      st.scene.remove(st.rootGroup);
-      disposeObjectTree(st.rootGroup, st.sharedSet);
-      st.rootGroup = null;
-      st.originalMats.clear();
-    }
+    let cancelled = false;
+    const clearCurrent = () => {
+      if (st.rootGroup) {
+        st.scene.remove(st.rootGroup);
+        disposeObjectTree(st.rootGroup, st.sharedSet);
+        st.rootGroup = null;
+        st.originalMats.clear();
+      }
+    };
+    clearCurrent();
 
     const mountGroup = (rawObj) => {
+      if (cancelled || stateRef.current !== st) {
+        disposeObjectTree(rawObj, st.sharedSet);
+        return;
+      }
+      clearCurrent();
       // Measure true 1:1 CAD dimensions (mm) BEFORE shifting to grid origin
       const meta = computeGeometryMeta(rawObj);
       const box = new THREE.Box3().setFromObject(rawObj);
@@ -165,7 +176,7 @@ export function ThreeViewport({ model, buffer, renderMode, autoRotate, gridVisib
       wrapper.add(rawObj);
       st.rootGroup = wrapper;
       st.scene.add(wrapper);
-      applyRenderMode(wrapper, renderMode, st.originalMats, st.sharedMats);
+      applyRenderMode(wrapper, renderModeRef.current, st.originalMats, st.sharedMats);
       st.fitCamera(wrapper);
       labActions.reportComputedMeta(model.id, meta);
     };
@@ -183,14 +194,20 @@ export function ThreeViewport({ model, buffer, renderMode, autoRotate, gridVisib
           buffer.slice(0),
           '',
           (gltf) => mountGroup(gltf.scene),
-          (err) => console.error('GLTF parse error:', err),
+          (err) => {
+            if (!cancelled) labActions.reportError(`GLTF parse failed: ${err?.message || err}`);
+          },
         );
       }
     } catch (err) {
-      console.error('3D parse error:', err);
+      if (!cancelled) labActions.reportError(`Failed to parse ${model.name}: ${err?.message || err}`);
     }
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model?.id, buffer]);
+  }, [model?.id, buffer, loadSeq]);
 
   useEffect(() => {
     const st = stateRef.current;

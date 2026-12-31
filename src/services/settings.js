@@ -1,11 +1,27 @@
 import { createStore } from '../store/createStore.js';
 
 export const SETTINGS_STORAGE_KEY = 'curio.settings.v1';
-export const GEMINI_MODEL_PRESETS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+export const GEMINI_MODEL_PRESETS = [
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+];
+export const RETIRED_GEMINI_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+]);
 
 export const DEFAULT_SETTINGS = {
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: DEFAULT_GEMINI_MODEL,
   mqtt: {
     url: '',
     username: '',
@@ -27,12 +43,13 @@ function mergeSettings(raw) {
   const topics = Array.isArray(mqtt.topics)
     ? mqtt.topics.map((t) => String(t).trim()).filter(Boolean)
     : DEFAULT_SETTINGS.mqtt.topics;
+  const rawModel = typeof src.geminiModel === 'string' ? src.geminiModel.trim() : '';
+  const geminiModel = !rawModel || RETIRED_GEMINI_MODELS.has(rawModel)
+    ? DEFAULT_GEMINI_MODEL
+    : rawModel;
   return {
     geminiApiKey: typeof src.geminiApiKey === 'string' ? src.geminiApiKey : '',
-    geminiModel:
-      typeof src.geminiModel === 'string' && src.geminiModel.trim()
-        ? src.geminiModel.trim()
-        : DEFAULT_SETTINGS.geminiModel,
+    geminiModel,
     mqtt: {
       url: typeof mqtt.url === 'string' ? mqtt.url.trim() : '',
       username: typeof mqtt.username === 'string' ? mqtt.username : '',
@@ -50,9 +67,15 @@ function mergeSettings(raw) {
 
 function loadSettings() {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return mergeSettings(null);
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return mergeSettings(null);
-    return mergeSettings(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    const merged = mergeSettings(parsed);
+    if (parsed && typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim() !== merged.geminiModel) {
+      persistSettings(merged);
+    }
+    return merged;
   } catch {
     return mergeSettings(null);
   }
@@ -60,6 +83,7 @@ function loadSettings() {
 
 function persistSettings(next) {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
   } catch (err) {
     console.warn('Could not persist settings to localStorage:', err);

@@ -6,60 +6,63 @@
  * `bridges.proposeMqttPublish`, which opens the manual [CONFIRM / ABORT]
  * Safety Gate modal.
  */
-import { Type } from '@google/genai';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 
-export const HERTA_TOOL_DECLARATIONS = [
+export const HERTA_INTERACTION_TOOLS = [
   {
+    type: 'function',
     name: 'forge_curio',
     description: 'Create a new active-recall Curio card in a subject/project vault, sync it to Firebase, and add it to the knowledge graph.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        vault: { type: Type.STRING, description: 'Target Sector/Vault name or ID. Auto-created if it does not exist.' },
-        title: { type: Type.STRING, description: 'Short crisp title for the Curio node.' },
-        content: { type: Type.STRING, description: 'First-principles explanation ("Why" / mechanism). May include [[Wiki-Links]].' },
-        tags: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Lowercase topic tags without #.' },
-        linked_ids: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Existing Curio IDs or exact titles to bidirectionally link.' },
-        exam_spec: { type: Type.STRING, description: 'Optional exact formula, definition, units, or key spec for cold-recall drills.' },
-        negative_trap: { type: Type.STRING, description: 'Optional careless trap, failure mode, or gotcha.' },
-        template: { type: Type.STRING, description: 'Optional template: study | build | insight.' },
-        rarity: { type: Type.STRING, description: 'Optional rarity: common | rare | mythic.' },
+        vault: { type: 'string', description: 'Target Sector/Vault name or ID. Auto-created if it does not exist.' },
+        title: { type: 'string', description: 'Short crisp title for the Curio node.' },
+        content: { type: 'string', description: 'First-principles explanation ("Why" / mechanism). May include [[Wiki-Links]].' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Lowercase topic tags without #.' },
+        linked_ids: { type: 'array', items: { type: 'string' }, description: 'Existing Curio IDs or exact titles to bidirectionally link.' },
+        exam_spec: { type: 'string', description: 'Optional exact formula, definition, units, or key spec for cold-recall drills.' },
+        negative_trap: { type: 'string', description: 'Optional careless trap, failure mode, or gotcha.' },
+        template: { type: 'string', description: 'Optional template: study | build | insight.' },
+        rarity: { type: 'string', description: 'Optional rarity: common | rare | mythic.' },
       },
       required: ['vault', 'title', 'content'],
     },
   },
   {
+    type: 'function',
     name: 'highlight_graph_node',
     description: 'Focus and highlight matching Curio, Sector, or 3D model nodes on the interactive knowledge graph.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        query: { type: Type.STRING, description: 'Search phrase, title, tag, sector name, or status (e.g. "corrupted").' },
+        query: { type: 'string', description: 'Search phrase, title, tag, sector name, or status (e.g. "corrupted").' },
       },
       required: ['query'],
     },
   },
   {
+    type: 'function',
     name: 'inspect_active_3d_model',
     description: 'Capture a screenshot PNG and geometry metadata (bounding box in mm, triangle count) of the active model in the 3D Hologram Lab for visual critique.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        question: { type: Type.STRING, description: 'Engineering, DFM, or geometry question to evaluate on the screenshot.' },
+        question: { type: 'string', description: 'Engineering, DFM, or geometry question to evaluate on the screenshot.' },
       },
       required: ['question'],
     },
   },
   {
+    type: 'function',
     name: 'request_mqtt_publish',
     description: 'Propose an MQTT command for physical hardware. NEVER executes automatically — opens a mandatory [CONFIRM / ABORT] safety gate for manual user approval.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'object',
       properties: {
-        topic: { type: Type.STRING, description: 'Exact MQTT topic string.' },
-        payload: { type: Type.STRING, description: 'Exact payload string (JSON or raw text).' },
-        reason: { type: Type.STRING, description: 'Concise engineering justification for why the operator should confirm or abort.' },
+        topic: { type: 'string', description: 'Exact MQTT topic string.' },
+        payload: { type: 'string', description: 'Exact payload string (JSON or raw text).' },
+        reason: { type: 'string', description: 'Concise engineering justification for why the operator should confirm or abort.' },
       },
       required: ['topic', 'payload', 'reason'],
     },

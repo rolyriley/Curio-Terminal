@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
-import { HERTA_TOOL_DECLARATIONS, executeHertaTool } from './tools.js';
+import { DEFAULT_GEMINI_MODEL } from '../settings.js';
+import { HERTA_INTERACTION_TOOLS, executeHertaTool } from './tools.js';
 
 const MAX_TOOL_ROUNDS = 4;
 
@@ -7,19 +8,33 @@ function normalizeError(err) {
   const msg = err?.message || String(err || 'Unknown Gemini error');
   if (/API_KEY_INVALID|API key not valid/i.test(msg)) return 'Invalid Gemini API key. Check Settings → Herta AI.';
   if (/quota|429/i.test(msg)) return 'Gemini rate/quota limit hit (429). Wait a moment or check your billing/tier.';
-  if (/not found|404/i.test(msg)) return `Model not found — verify the Model ID in Settings. (${msg})`;
+  if (/not found|404/i.test(msg)) return `Model not found — pick a current model (e.g. ${DEFAULT_GEMINI_MODEL} or gemini-3.5-flash-lite) or click Fetch Live Models. (${msg})`;
   return msg;
 }
 
+function extractInteractionText(res) {
+  if (typeof res?.output_text === 'string' && res.output_text.trim()) return res.output_text.trim();
+  const steps = Array.isArray(res?.steps) ? res.steps : [];
+  const chunks = [];
+  for (const step of steps) {
+    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+      for (const c of step.content) {
+        if (c?.type === 'text' && c.text) chunks.push(c.text);
+      }
+    }
+  }
+  return chunks.join('').trim();
+}
+
 /**
- * Streams a Herta turn with multi-round function calling while preserving raw
- * candidate `Part` objects (required for Gemini 2.5/3 thoughtSignature).
+ * Streams a Herta turn using the Gemini Interactions API with stateful
+ * `previous_interaction_id` chaining and multi-round tool calling.
  */
 export async function streamHertaTurn({
   apiKey,
   model,
-  historyContents = [],
-  userParts = [],
+  previousInteractionId = null,
+  userInput = [],
   systemInstruction,
   bridges = {},
   signal,
@@ -30,41 +45,73 @@ export async function streamHertaTurn({
   if (!apiKey) throw new Error('No Gemini API key configured. Open Settings → Herta AI (BYOK).');
 
   const ai = new GoogleGenAI({ apiKey });
-  const contents = [...historyContents, { role: 'user', parts: userParts }];
+  let prevId = previousInteractionId || null;
+  let currentInput = userInput;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     if (signal?.aborted) break;
 
     let stream;
     try {
-      stream = await ai.models.generateContentStream({
-        model,
-        contents,
-        config: {
-          systemInstruction,
-          tools: [{ functionDeclarations: HERTA_TOOL_DECLARATIONS }],
+      stream = await ai.interactions.create(
+        {
+          model: model || DEFAULT_GEMINI_MODEL,
+          input: currentInput,
+          system_instruction: systemInstruction,
+          tools: HERTA_INTERACTION_TOOLS,
+          ...(prevId ? { previous_interaction_id: prevId } : {}),
+          stream: true,
         },
-      });
+        signal ? { signal } : undefined,
+      );
     } catch (err) {
+      if (signal?.aborted) break;
       throw new Error(normalizeError(err));
     }
 
-    const modelParts = [];
+    const stepsByIndex = new Map();
     const functionCalls = [];
 
     try {
-      for await (const chunk of stream) {
+      for await (const ev of stream) {
         if (signal?.aborted) break;
-        const parts = chunk?.candidates?.[0]?.content?.parts || [];
-        for (const part of parts) {
-          // Preserve raw part verbatim so thoughtSignature survives tool rounds.
-          modelParts.push(part);
-          if (!part.thought && typeof part.text === 'string' && part.text.length > 0) {
-            onTextDelta?.(part.text);
+        const type = ev?.event_type;
+        if (type === 'interaction.created' || type === 'interaction.completed') {
+          if (ev.interaction?.id) prevId = ev.interaction.id;
+        } else if (type === 'step.start') {
+          const step = { ...(ev.step || {}), _argsBuf: '' };
+          stepsByIndex.set(ev.index, step);
+          if (step.type === 'model_output' && Array.isArray(step.content)) {
+            for (const c of step.content) {
+              if (c?.type === 'text' && c.text) onTextDelta?.(c.text);
+            }
           }
-          if (part.functionCall) {
-            functionCalls.push(part.functionCall);
+        } else if (type === 'step.delta') {
+          const step = stepsByIndex.get(ev.index);
+          if (ev.delta?.type === 'text' && ev.delta.text && (!step || step.type === 'model_output')) {
+            onTextDelta?.(ev.delta.text);
+          } else if (ev.delta?.type === 'arguments_delta' && step) {
+            step._argsBuf += ev.delta.arguments || '';
           }
+        } else if (type === 'step.stop') {
+          const step = stepsByIndex.get(ev.index);
+          if (step?.type === 'function_call') {
+            let args = step.arguments && typeof step.arguments === 'object' ? step.arguments : {};
+            if (step._argsBuf.trim()) {
+              try {
+                args = JSON.parse(step._argsBuf);
+              } catch {
+                /* fall back to step.arguments */
+              }
+            }
+            functionCalls.push({
+              id: step.id || `${step.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: step.name,
+              args,
+            });
+          }
+        } else if (type === 'error') {
+          throw new Error(ev.error?.message || 'Gemini interaction error');
         }
       }
     } catch (err) {
@@ -72,52 +119,79 @@ export async function streamHertaTurn({
       throw new Error(normalizeError(err));
     }
 
-    if (modelParts.length > 0) {
-      contents.push({ role: 'model', parts: modelParts });
-    }
-
     if (functionCalls.length === 0 || signal?.aborted) break;
 
-    const toolResponseParts = [];
+    const toolResults = [];
     for (const fc of functionCalls) {
-      const callId = fc.id || `${fc.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      onToolStart?.({ id: callId, name: fc.name, args: fc.args || {} });
+      onToolStart?.({ id: fc.id, name: fc.name, args: fc.args || {} });
       let result;
       try {
         result = await executeHertaTool(fc, bridges);
       } catch (err) {
         result = { response: { ok: false, error: err?.message || String(err) } };
       }
-      onToolEnd?.({ id: callId, name: fc.name, response: result.response, attachment: result.attachment || null });
+      onToolEnd?.({ id: fc.id, name: fc.name, response: result.response, attachment: result.attachment || null });
 
-      const fr = { name: fc.name, response: result.response };
-      if (fc.id) fr.id = fc.id;
-      toolResponseParts.push({ functionResponse: fr });
-      if (result.attachment?.data) {
-        toolResponseParts.push({
-          inlineData: {
-            mimeType: result.attachment.mimeType || 'image/png',
-            data: result.attachment.data,
-          },
-        });
-      }
+      toolResults.push({
+        type: 'function_result',
+        call_id: fc.id,
+        name: fc.name,
+        is_error: result.response?.ok === false,
+        result: result.attachment?.data
+          ? [
+            { type: 'text', text: JSON.stringify(result.response) },
+            {
+              type: 'image',
+              data: result.attachment.data,
+              mime_type: result.attachment.mimeType || 'image/png',
+            },
+          ]
+          : JSON.stringify(result.response),
+      });
     }
 
-    contents.push({ role: 'user', parts: toolResponseParts });
+    currentInput = toolResults;
   }
 
-  return contents;
+  return { interactionId: prevId };
 }
 
 export async function testGeminiConnection(apiKey, model) {
   if (!apiKey) throw new Error('Enter an API key first.');
   const ai = new GoogleGenAI({ apiKey });
   try {
-    const res = await ai.models.generateContent({
-      model: model || 'gemini-2.5-flash',
-      contents: 'Reply with exactly: Herta-OS link nominal.',
+    const res = await ai.interactions.create({
+      model: model || DEFAULT_GEMINI_MODEL,
+      input: 'Reply with exactly: Herta-OS link nominal.',
+      store: false,
     });
-    return (res.text || 'Connected.').trim().slice(0, 120);
+    return (extractInteractionText(res) || 'Connected.').slice(0, 120);
+  } catch (err) {
+    throw new Error(normalizeError(err));
+  }
+}
+
+const EXCLUDE_RE = /(embedding|imagen|veo|tts|transcribe|live|aqa|lyria|robotics|gemini-2\.0|gemini-1\.5)/i;
+const PRIORITY = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'];
+
+export async function listAvailableModels(apiKey) {
+  if (!apiKey) throw new Error('Enter an API key first.');
+  const ai = new GoogleGenAI({ apiKey });
+  try {
+    const pager = await ai.models.list();
+    const seen = new Set();
+    let scanned = 0;
+    for await (const m of pager) {
+      scanned += 1;
+      const id = String(m?.name || '').replace(/^models\//, '').trim();
+      if (id && /^gemini-/i.test(id) && !EXCLUDE_RE.test(id)) seen.add(id);
+      if (scanned >= 100) break;
+    }
+    const rank = (id) => {
+      const i = PRIORITY.indexOf(id);
+      return i >= 0 ? i : 100;
+    };
+    return Array.from(seen).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   } catch (err) {
     throw new Error(normalizeError(err));
   }

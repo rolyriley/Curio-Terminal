@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import {
-  settingsStore, updateSettings, clearGeminiKey, GEMINI_MODEL_PRESETS, SETTINGS_STORAGE_KEY,
+  settingsStore, updateSettings, clearGeminiKey, DEFAULT_GEMINI_MODEL, GEMINI_MODEL_PRESETS, SETTINGS_STORAGE_KEY,
 } from '../../services/settings.js';
 
 function checkMqttUrlLocal(url) {
@@ -18,14 +18,14 @@ function checkMqttUrlLocal(url) {
   return { level: 'error', warning: 'Browser MQTT requires a WebSocket URL starting with wss:// (e.g. wss://broker.hivemq.com:8884/mqtt).' };
 }
 
-export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
+export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) {
   const open = useStore(vaultStore, (s) => s.modal === 'settings');
   const settings = useStore(settingsStore);
 
   const [tab, setTab] = useState('ai');
   const [showKey, setShowKey] = useState(false);
   const [apiKey, setApiKey] = useState('');
-  const [model, setModel] = useState('gemini-2.5-flash');
+  const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
   const [mqttUrl, setMqttUrl] = useState('');
   const [mqttUser, setMqttUser] = useState('');
   const [mqttPass, setMqttPass] = useState('');
@@ -34,6 +34,8 @@ export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
   const [autoConnect, setAutoConnect] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [liveModels, setLiveModels] = useState([]);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +48,7 @@ export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
     setMqttClientId(settings.mqtt.clientId);
     setAutoConnect(settings.mqtt.autoConnect);
     setTestResult(null);
+    setLiveModels([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -58,7 +61,7 @@ export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
     const topics = mqttTopics.split(',').map((t) => t.trim()).filter(Boolean);
     updateSettings({
       geminiApiKey: apiKey.trim(),
-      geminiModel: model.trim() || 'gemini-2.5-flash',
+      geminiModel: model.trim() || DEFAULT_GEMINI_MODEL,
       mqtt: { url: mqttUrl.trim(), username: mqttUser, password: mqttPass, topics, clientId: mqttClientId.trim(), autoConnect },
     });
     vaultActions.toast('Settings saved to localStorage.', 'success');
@@ -70,7 +73,7 @@ export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
     setTesting(true);
     setTestResult(null);
     try {
-      const reply = await onTestGemini(apiKey.trim(), model.trim() || 'gemini-2.5-flash');
+      const reply = await onTestGemini(apiKey.trim(), model.trim() || DEFAULT_GEMINI_MODEL);
       setTestResult({ ok: true, text: reply });
     } catch (err) {
       setTestResult({ ok: false, text: err.message || 'Connection failed.' });
@@ -78,6 +81,23 @@ export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
       setTesting(false);
     }
   };
+
+  const handleFetchModels = async () => {
+    if (!onListModels || !apiKey.trim()) return;
+    setLoadingModels(true);
+    setTestResult(null);
+    try {
+      const list = await onListModels(apiKey.trim());
+      setLiveModels(list);
+      setTestResult({ ok: true, text: `Fetched ${list.length} available Gemini models.` });
+    } catch (err) {
+      setTestResult({ ok: false, text: err.message || 'Could not list models.' });
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  const modelChoices = liveModels.length > 0 ? liveModels : GEMINI_MODEL_PRESETS;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => vaultActions.setModal(null)}>
@@ -120,23 +140,34 @@ export function SettingsModal({ onTestGemini, mqttUrlValidator }) {
               </div>
             </div>
             <div>
-              <label className="hud-label block mb-1">Model ID</label>
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {GEMINI_MODEL_PRESETS.map((p) => (
+              <label className="hud-label block mb-1">
+                Model ID {liveModels.length > 0 && <span className="text-emerald-300 normal-case">(live from API)</span>}
+              </label>
+              <div className="flex flex-wrap gap-1.5 mb-2 max-h-24 overflow-y-auto">
+                {modelChoices.map((p) => (
                   <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-void border-slate-800 text-slate-400'}`}>
                     {p}
                   </button>
                 ))}
               </div>
-              <input value={model} onChange={(e) => setModel(e.target.value)} className="input-hud font-mono text-xs" placeholder="gemini-2.5-flash" />
+              <input value={model} onChange={(e) => setModel(e.target.value)} className="input-hud font-mono text-xs" placeholder={DEFAULT_GEMINI_MODEL} />
             </div>
-            {onTestGemini && (
+            {(onTestGemini || onListModels) && (
               <div className="space-y-2">
-                <button type="button" disabled={testing || !apiKey.trim()} onClick={handleTest} className="btn cursor-pointer">
-                  {testing ? 'Testing...' : 'Test Gemini Connection'}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {onTestGemini && (
+                    <button type="button" disabled={testing || !apiKey.trim()} onClick={handleTest} className="btn cursor-pointer">
+                      {testing ? 'Testing...' : 'Test Gemini Connection'}
+                    </button>
+                  )}
+                  {onListModels && (
+                    <button type="button" disabled={loadingModels || !apiKey.trim()} onClick={handleFetchModels} className="btn cursor-pointer">
+                      {loadingModels ? 'Fetching...' : 'Fetch Live Models'}
+                    </button>
+                  )}
+                </div>
                 {testResult && (
-                  <p className={`text-xs font-mono p-2 rounded-lg border ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
+                  <p className={`text-xs font-mono p-2 rounded-lg border break-words ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
                     {testResult.text}
                   </p>
                 )}

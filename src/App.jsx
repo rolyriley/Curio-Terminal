@@ -13,7 +13,7 @@ import { TimerModal } from './components/modals/TimerModal.jsx';
 import { ScratchpadDrawer } from './components/modals/ScratchpadDrawer.jsx';
 import { ToastStack } from './components/common/ToastStack.jsx';
 import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
-import { testGeminiConnection } from './services/herta/client.js';
+import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { validateMqttUrl } from './services/mqttClient.js';
 import { labActions } from './store/labStore.js';
 import { mqttStore, mqttActions } from './store/mqttStore.js';
@@ -60,7 +60,11 @@ export default function App() {
 
       <InspectModal onOpenModel={labActions.openModelForCurio} />
       <AccountModal />
-      <SettingsModal onTestGemini={testGeminiConnection} mqttUrlValidator={validateMqttUrl} />
+      <SettingsModal
+        onTestGemini={testGeminiConnection}
+        onListModels={listAvailableModels}
+        mqttUrlValidator={validateMqttUrl}
+      />
       <ConfirmModal />
       <PasteJsonModal />
       <TimerModal />

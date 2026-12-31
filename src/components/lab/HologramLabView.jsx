@@ -17,6 +17,7 @@ const formatBytes = (b) => {
 export function HologramLabView() {
   const activeModel = useStore(labStore, (s) => s.activeModel);
   const activeBuffer = useStore(labStore, (s) => s.activeBuffer);
+  const loadSeq = useStore(labStore, (s) => s.loadSeq);
   const missing = useStore(labStore, (s) => s.missingModelPrompt);
   const savedModels = useStore(labStore, (s) => s.savedModels);
   const renderMode = useStore(labStore, (s) => s.renderMode);
@@ -24,12 +25,23 @@ export function HologramLabView() {
   const gridVisible = useStore(labStore, (s) => s.gridVisible);
   const resetTick = useStore(labStore, (s) => s.resetCameraTick);
   const loading = useStore(labStore, (s) => s.loading);
+  const error = useStore(labStore, (s) => s.error);
   const curios = useStore(vaultStore, (s) => s.curios);
 
   const [dragging, setDragging] = useState(false);
   const [linkTargetId, setLinkTargetId] = useState('');
   const fileRef = useRef(null);
   const reattachRef = useRef(null);
+
+  const onDragOver = (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    setDragging(true);
+  };
+
+  const onDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+  };
 
   const onDrop = (e) => {
     e.preventDefault();
@@ -65,8 +77,8 @@ export function HologramLabView() {
   return (
     <div
       className="relative w-full h-full flex flex-col overflow-hidden bg-void"
-      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-      onDragLeave={() => setDragging(false)}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
       {/* Top HUD Bar */}
@@ -114,6 +126,14 @@ export function HologramLabView() {
         </div>
       </div>
 
+      {/* Error Banner */}
+      {error && (
+        <div className="shrink-0 z-10 mx-3 mt-2 p-2.5 rounded-xl bg-rose-950/55 border border-rose-500/50 flex items-center justify-between gap-2 text-xs font-mono text-rose-200">
+          <span className="min-w-0 break-words">⚠ {error}</span>
+          <button type="button" onClick={() => labActions.clearError()} className="btn !py-0.5 !px-2 !text-[10px] shrink-0 cursor-pointer">✕</button>
+        </div>
+      )}
+
       {/* Missing Local Binary Banner */}
       {missing && (
         <div className="shrink-0 z-10 mx-3 mt-2 p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -144,6 +164,7 @@ export function HologramLabView() {
           <ThreeViewport
             model={activeModel}
             buffer={activeBuffer}
+            loadSeq={loadSeq}
             renderMode={renderMode}
             autoRotate={autoRotate}
             gridVisible={gridVisible}

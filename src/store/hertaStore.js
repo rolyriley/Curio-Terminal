@@ -1,12 +1,10 @@
 import { createStore } from './createStore.js';
 import { vaultStore } from './vaultStore.js';
-import { settingsStore } from '../services/settings.js';
+import { settingsStore, DEFAULT_GEMINI_MODEL } from '../services/settings.js';
 import { buildHertaSystemPrompt } from '../services/herta/persona.js';
 import { streamHertaTurn } from '../services/herta/client.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
-
-const MAX_HISTORY_TURNS = 20;
 
 const bridges = {
   capture3DModel: null,
@@ -26,7 +24,8 @@ export const hertaStore = createStore({
       error: null,
     },
   ],
-  historyContents: [],
+  previousInteractionId: null,
+  previousModel: null,
   isStreaming: false,
 });
 
@@ -42,7 +41,8 @@ export const hertaActions = {
     activeAbort = null;
     hertaStore.setState({
       isStreaming: false,
-      historyContents: [],
+      previousInteractionId: null,
+      previousModel: null,
       messages: [
         {
           id: uid('msg'),
@@ -73,6 +73,7 @@ export const hertaActions = {
     if (hertaStore.getState().isStreaming) return;
 
     const { geminiApiKey, geminiModel } = settingsStore.getState();
+    const activeModelId = geminiModel || DEFAULT_GEMINI_MODEL;
     const userMsg = {
       id: uid('u'),
       role: 'user',
@@ -99,12 +100,12 @@ export const hertaActions = {
       return;
     }
 
-    const userParts = [];
-    if (metadataText) userParts.push({ text: metadataText });
-    if (text) userParts.push({ text });
+    const userInput = [];
+    if (metadataText) userInput.push({ type: 'text', text: metadataText });
+    if (text) userInput.push({ type: 'text', text });
     if (imageDataUrl) {
       const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(imageDataUrl);
-      if (match) userParts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+      if (match) userInput.push({ type: 'image', mime_type: match[1], data: match[2] });
     }
 
     const vs = vaultStore.getState();
@@ -115,6 +116,9 @@ export const hertaActions = {
       mqttSummary: bridges.getMqttSummary?.() || null,
     });
 
+    const cur = hertaStore.getState();
+    const prevId = cur.previousModel === activeModelId ? cur.previousInteractionId : null;
+
     activeAbort = new AbortController();
     const patchBot = (updater) => {
       hertaStore.setState((s) => ({
@@ -123,11 +127,11 @@ export const hertaActions = {
     };
 
     try {
-      const nextHistory = await streamHertaTurn({
+      const { interactionId } = await streamHertaTurn({
         apiKey: geminiApiKey,
-        model: geminiModel || 'gemini-2.5-flash',
-        historyContents: hertaStore.getState().historyContents,
-        userParts,
+        model: activeModelId,
+        previousInteractionId: prevId,
+        userInput,
         systemInstruction,
         bridges,
         signal: activeAbort.signal,
@@ -151,9 +155,12 @@ export const hertaActions = {
         })),
       });
 
-      const trimmed = nextHistory.slice(-MAX_HISTORY_TURNS);
       patchBot((m) => ({ ...m, streaming: false, text: m.text || (m.toolCalls.length > 0 ? 'Done.' : '') }));
-      hertaStore.setState({ historyContents: trimmed, isStreaming: false });
+      hertaStore.setState({
+        previousInteractionId: interactionId || null,
+        previousModel: activeModelId,
+        isStreaming: false,
+      });
       playSFX('message');
     } catch (err) {
       patchBot((m) => ({ ...m, streaming: false, error: err?.message || 'Request failed.' }));

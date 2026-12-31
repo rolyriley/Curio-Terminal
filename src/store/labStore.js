@@ -10,6 +10,7 @@ import { createCalibrationStlBuffer } from '../components/lab/hologramMaterial.j
 export const labStore = createStore({
   activeModel: null,
   activeBuffer: null,
+  loadSeq: 0,
   missingModelPrompt: null,
   savedModels: [],
   renderMode: 'hologram',
@@ -21,6 +22,7 @@ export const labStore = createStore({
 });
 
 let captureCallback = null;
+let latestRequestSeq = 0;
 const set = (p) => labStore.setState(p);
 const get = () => labStore.getState();
 
@@ -42,6 +44,12 @@ export const labActions = {
   toggleGrid: () => set((s) => ({ gridVisible: !s.gridVisible })),
   triggerResetCamera: () => set((s) => ({ resetCameraTick: s.resetCameraTick + 1 })),
   clearMissingPrompt: () => set({ missingModelPrompt: null }),
+  clearError: () => set({ error: null }),
+  reportError: (msg) => {
+    const text = String(msg || 'Failed to parse 3D model.');
+    set({ error: text, loading: false });
+    vaultActions.toast(text, 'error');
+  },
   registerCapture: (fn) => { captureCallback = fn; },
 
   async refreshSavedModels() {
@@ -55,12 +63,15 @@ export const labActions = {
 
   async loadFile(file, { targetId = null, linkToCurioId = null } = {}) {
     if (!file) return null;
+    const req = ++latestRequestSeq;
     set({ loading: true, error: null });
     try {
       const rec = await saveModelFile(file, targetId);
+      if (req !== latestRequestSeq) return null;
       set({
         activeModel: { ...toModelRef(rec), linkedCurioId: linkToCurioId || null },
         activeBuffer: rec.buffer,
+        loadSeq: req,
         missingModelPrompt: null,
         loading: false,
       });
@@ -69,6 +80,7 @@ export const labActions = {
       vaultActions.toast(`Loaded ${rec.name} (${rec.format.toUpperCase()}).`, 'success');
       return rec;
     } catch (err) {
+      if (req !== latestRequestSeq) return null;
       set({ loading: false, error: err?.message || 'Failed to load model.' });
       vaultActions.toast(err?.message || 'Failed to load model.', 'error');
       return null;
@@ -76,9 +88,11 @@ export const labActions = {
   },
 
   async loadSavedById(id, linkedCurioId = null) {
+    const req = ++latestRequestSeq;
     set({ loading: true, error: null });
     try {
       const rec = await loadModelRecord(id);
+      if (req !== latestRequestSeq) return null;
       if (!rec) {
         set({ loading: false });
         return null;
@@ -86,17 +100,20 @@ export const labActions = {
       set({
         activeModel: { ...toModelRef(rec), linkedCurioId },
         activeBuffer: rec.buffer,
+        loadSeq: req,
         missingModelPrompt: null,
         loading: false,
       });
       return rec;
     } catch (err) {
+      if (req !== latestRequestSeq) return null;
       set({ loading: false, error: err?.message || 'Failed to read local model.' });
       return null;
     }
   },
 
   async loadCalibrationSample() {
+    const req = ++latestRequestSeq;
     set({ loading: true, error: null });
     try {
       const buffer = createCalibrationStlBuffer();
@@ -106,15 +123,18 @@ export const labActions = {
         format: 'stl',
         buffer,
       });
+      if (req !== latestRequestSeq) return;
       set({
         activeModel: { ...toModelRef(rec), linkedCurioId: null },
         activeBuffer: rec.buffer,
+        loadSeq: req,
         missingModelPrompt: null,
         loading: false,
       });
       await labActions.refreshSavedModels();
       vaultActions.toast('Calibration bracket loaded (40×22×24 mm STL).', 'info');
     } catch (err) {
+      if (req !== latestRequestSeq) return;
       set({ loading: false, error: err?.message || 'Sample generation failed.' });
     }
   },
