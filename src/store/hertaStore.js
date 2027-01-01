@@ -4,12 +4,19 @@
  * Firestore or localStorage — all persistence goes through chatStorage.
  */
 import { createStore } from './createStore.js';
-import { vaultStore } from './vaultStore.js';
+import { vaultStore, vaultActions } from './vaultStore.js';
 import { memoryStore } from './memoryStore.js';
-import { settingsStore, DEFAULT_GEMINI_MODEL } from '../services/settings.js';
+import {
+  settingsStore,
+  updateSettings,
+  DEFAULT_GEMINI_MODEL,
+  PROVIDER_META,
+  inferProviderForModel,
+  isProviderConfigured,
+} from '../services/settings.js';
 import { buildHertaSystemPrompt } from '../services/herta/persona.js';
 import { getActiveUiCurio } from '../services/herta/curioQuery.js';
-import { streamHertaTurn } from '../services/herta/client.js';
+import { runHertaTurn } from '../services/llmAdapter.js';
 import { chatStorage } from '../services/herta/chatStorage.js';
 import {
   DEFAULT_CHAT_TITLE,
@@ -17,7 +24,6 @@ import {
   generateChatTitle,
   normalizeChatMessage,
   sortChatsByUpdatedDesc,
-  buildHistorySteps,
 } from '../services/herta/chatModel.js';
 import { normalizeImageUrls, buildMultimodalUserInput } from '../lib/imageAttach.js';
 import { uid } from '../lib/schema.js';
@@ -230,8 +236,9 @@ export const hertaActions = {
     if (!text && imageUrls.length === 0) return;
     if (hertaStore.getState().isStreaming) return;
 
-    const { geminiApiKey, geminiModel } = settingsStore.getState();
-    const activeModelId = geminiModel || DEFAULT_GEMINI_MODEL;
+    const settings = settingsStore.getState();
+    const activeModelId = settings.geminiModel || DEFAULT_GEMINI_MODEL;
+    const activeProvider = inferProviderForModel(activeModelId, settings);
     const now = Date.now();
 
     const curBefore = hertaStore.getState();
@@ -290,6 +297,7 @@ export const hertaActions = {
       imageUrls: [],
       streaming: true,
       error: null,
+      model: activeModelId,
       createdAt: now + 1,
     };
     streamingMsgIds.add(botId);
@@ -312,13 +320,18 @@ export const hertaActions = {
 
     if (createdThread) subscribeMessagesForChat(chatId);
 
-    if (!geminiApiKey) {
+    if (!isProviderConfigured(activeProvider, settings)) {
+      const providerLabel = PROVIDER_META[activeProvider]?.label || activeProvider;
       streamingMsgIds.delete(botId);
       hertaStore.setState((s) => ({
         isStreaming: false,
         messages: s.messages.map((m) =>
           m.id === botId
-            ? { ...m, streaming: false, error: 'Missing Gemini API key. Open Settings → Herta AI (BYOK) to add your key.' }
+            ? {
+              ...m,
+              streaming: false,
+              error: `Missing API key for ${providerLabel} (${activeModelId}). Open Settings → Herta AI (BYOK) to add your key or switch providers.`,
+            }
             : m,
         ),
       }));
@@ -327,11 +340,8 @@ export const hertaActions = {
 
     const newTurnContent = buildMultimodalUserInput({ text, metadataText, imageUrls });
     const cached = interactionByChat.get(chatId);
-    const hasValidChain = cached && cached.model === activeModelId && cached.id;
+    const hasValidChain = activeProvider === 'gemini' && cached && cached.model === activeModelId && cached.id;
     const prevId = hasValidChain ? cached.id : null;
-    const userInput = !hasValidChain && priorMessages.length > 0
-      ? buildHistorySteps(priorMessages, newTurnContent)
-      : newTurnContent;
 
     const vs = vaultStore.getState();
     const ms = memoryStore.getState();
@@ -356,21 +366,37 @@ export const hertaActions = {
         messages: s.messages.map((m) => (m.id === botId ? updater(m) : m)),
       }));
     };
+    let committedText = '';
 
     try {
-      const { interactionId } = await streamHertaTurn({
-        apiKey: geminiApiKey,
-        model: activeModelId,
+      const { modelUsed, interactionId } = await runHertaTurn({
+        settings,
+        primaryModel: activeModelId,
+        priorMessages,
+        newTurnInput: newTurnContent,
         previousInteractionId: prevId,
-        userInput,
         systemInstruction,
         bridges,
         signal: activeAbort.signal,
         onTextDelta: (delta) => patchBot((m) => ({ ...m, text: m.text + delta })),
-        onToolStart: (tc) => patchBot((m) => ({
-          ...m,
-          toolCalls: [...m.toolCalls, { ...tc, status: 'running', response: null }],
-        })),
+        onRoundReset: () => patchBot((m) => ({ ...m, text: committedText })),
+        onModelActive: ({ model }) => patchBot((m) => ({ ...m, model })),
+        onFailover: ({ fromModel, toModel, status, reason, proactive }) => {
+          patchBot((m) => ({ ...m, model: toModel }));
+          updateSettings({ geminiModel: toModel });
+          if (proactive) {
+            vaultActions.toast(`${fromModel} in cooldown → routed to ${toModel}`, 'info');
+          } else {
+            vaultActions.toast(`${fromModel} hit ${status || reason} → auto-switched to ${toModel}`, 'warn');
+          }
+        },
+        onToolStart: (tc) => {
+          committedText = hertaStore.getState().messages.find((m) => m.id === botId)?.text || committedText;
+          patchBot((m) => ({
+            ...m,
+            toolCalls: [...m.toolCalls, { ...tc, status: 'running', response: null }],
+          }));
+        },
         onToolEnd: ({ id, response, attachment }) => patchBot((m) => {
           const prevUrls = Array.isArray(m.imageUrls) && m.imageUrls.length > 0
             ? m.imageUrls
@@ -395,10 +421,12 @@ export const hertaActions = {
         }),
       });
 
+      const resolvedModel = modelUsed || activeModelId;
       const finishedAt = Date.now();
       patchBot((m) => ({
         ...m,
         streaming: false,
+        model: resolvedModel,
         text: m.text || (m.toolCalls.length > 0 ? 'Evidently, handled.' : ''),
         createdAt: m.createdAt || finishedAt,
       }));
@@ -406,14 +434,16 @@ export const hertaActions = {
 
       const finalBot = hertaStore.getState().messages.find((m) => m.id === botId);
       if (interactionId) {
-        interactionByChat.set(chatId, { id: interactionId, model: activeModelId });
+        interactionByChat.set(chatId, { id: interactionId, model: resolvedModel });
+      } else {
+        interactionByChat.delete(chatId);
       }
       if (finalBot && (finalBot.text || finalBot.toolCalls.length > 0 || finalBot.hadImage)) {
         chatStorage.saveMessage(chatId, finalBot);
         const finalThread = {
           ...(hertaStore.getState().chats.find((c) => c.id === chatId) || updatedThreadAfterUser),
           updatedAt: finishedAt,
-          model: activeModelId,
+          model: resolvedModel,
           messageCount: priorMessages.length + 2,
         };
         upsertLocalThread(finalThread);

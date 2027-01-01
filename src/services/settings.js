@@ -2,8 +2,11 @@ import { createStore } from '../store/createStore.js';
 
 export const SETTINGS_STORAGE_KEY = 'curio.settings.v1';
 export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+
 export const GEMINI_MODEL_PRESETS = [
   'gemini-helium',
+  'gemini-3.6-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
@@ -15,6 +18,28 @@ export const HERTA_DOCK_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-4-neon',
 ];
+export const OPENAI_MODEL_PRESETS = [
+  'gpt-4o-mini',
+  'gpt-4o',
+  'o4-mini',
+];
+export const ANTHROPIC_MODEL_PRESETS = [
+  'claude-sonnet-4-20250514',
+  'claude-haiku-4-5-20251001',
+  'claude-opus-4-20250514',
+];
+export const DEFAULT_FALLBACK_CHAIN = [
+  'gemini-helium',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gpt-4o-mini',
+  'claude-sonnet-4-20250514',
+];
+export const PROVIDER_META = {
+  gemini: { id: 'gemini', label: 'Google Gemini', paid: false },
+  openai: { id: 'openai', label: 'OpenAI / Compatible', paid: true },
+  anthropic: { id: 'anthropic', label: 'Anthropic Claude', paid: true },
+};
 export const RETIRED_GEMINI_MODELS = new Set([
   'gemini-2.5-flash',
   'gemini-2.5-pro',
@@ -27,6 +52,15 @@ export const RETIRED_GEMINI_MODELS = new Set([
 export const DEFAULT_SETTINGS = {
   geminiApiKey: '',
   geminiModel: DEFAULT_GEMINI_MODEL,
+  openaiApiKey: '',
+  openaiBaseUrl: DEFAULT_OPENAI_BASE_URL,
+  openaiCustomModel: '',
+  anthropicApiKey: '',
+  failover: {
+    enabled: true,
+    allowPaid: false,
+    chain: [...DEFAULT_FALLBACK_CHAIN],
+  },
   mqtt: {
     url: '',
     username: '',
@@ -41,10 +75,29 @@ export const DEFAULT_SETTINGS = {
   },
 };
 
+function normalizeBaseUrl(raw) {
+  const clean = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+  return clean || DEFAULT_OPENAI_BASE_URL;
+}
+
+function normalizeFallbackChain(rawChain) {
+  if (!Array.isArray(rawChain)) return [...DEFAULT_FALLBACK_CHAIN];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawChain) {
+    const id = typeof item === 'string' ? item.trim() : '';
+    if (!id || RETIRED_GEMINI_MODELS.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.length > 0 ? out : [...DEFAULT_FALLBACK_CHAIN];
+}
+
 function mergeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const mqtt = src.mqtt && typeof src.mqtt === 'object' ? src.mqtt : {};
   const ui = src.ui && typeof src.ui === 'object' ? src.ui : {};
+  const failover = src.failover && typeof src.failover === 'object' ? src.failover : {};
   const topics = Array.isArray(mqtt.topics)
     ? mqtt.topics.map((t) => String(t).trim()).filter(Boolean)
     : DEFAULT_SETTINGS.mqtt.topics;
@@ -55,6 +108,15 @@ function mergeSettings(raw) {
   return {
     geminiApiKey: typeof src.geminiApiKey === 'string' ? src.geminiApiKey : '',
     geminiModel,
+    openaiApiKey: typeof src.openaiApiKey === 'string' ? src.openaiApiKey : '',
+    openaiBaseUrl: normalizeBaseUrl(src.openaiBaseUrl),
+    openaiCustomModel: typeof src.openaiCustomModel === 'string' ? src.openaiCustomModel.trim() : '',
+    anthropicApiKey: typeof src.anthropicApiKey === 'string' ? src.anthropicApiKey : '',
+    failover: {
+      enabled: typeof failover.enabled === 'boolean' ? failover.enabled : DEFAULT_SETTINGS.failover.enabled,
+      allowPaid: typeof failover.allowPaid === 'boolean' ? failover.allowPaid : DEFAULT_SETTINGS.failover.allowPaid,
+      chain: normalizeFallbackChain(failover.chain),
+    },
     mqtt: {
       url: typeof mqtt.url === 'string' ? mqtt.url.trim() : '',
       username: typeof mqtt.username === 'string' ? mqtt.username : '',
@@ -106,6 +168,7 @@ export function updateSettings(patch) {
   const next = mergeSettings({
     ...cur,
     ...patch,
+    failover: patch?.failover ? { ...cur.failover, ...patch.failover } : cur.failover,
     mqtt: patch?.mqtt ? { ...cur.mqtt, ...patch.mqtt } : cur.mqtt,
     ui: patch?.ui ? { ...cur.ui, ...patch.ui } : cur.ui,
   });
@@ -116,4 +179,79 @@ export function updateSettings(patch) {
 
 export function clearGeminiKey() {
   return updateSettings({ geminiApiKey: '' });
+}
+
+export function clearOpenAiKey() {
+  return updateSettings({ openaiApiKey: '' });
+}
+
+export function clearAnthropicKey() {
+  return updateSettings({ anthropicApiKey: '' });
+}
+
+const LOCAL_ENDPOINT_RE = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i;
+
+export function isLocalOpenAiEndpoint(baseUrl) {
+  return LOCAL_ENDPOINT_RE.test(String(baseUrl || '').trim());
+}
+
+export function inferProviderForModel(modelId, settings = {}) {
+  const clean = String(modelId || '').trim();
+  const customModel = String(settings?.openaiCustomModel || '').trim();
+  if (customModel && clean === customModel) return 'openai';
+  if (/^gemini-/i.test(clean)) return 'gemini';
+  if (/^claude-/i.test(clean)) return 'anthropic';
+  return 'openai';
+}
+
+export function isPaidProvider(provider) {
+  return provider === 'openai' || provider === 'anthropic';
+}
+
+export function getProviderApiKey(provider, settings = {}) {
+  if (provider === 'gemini') return String(settings?.geminiApiKey || '').trim();
+  if (provider === 'openai') return String(settings?.openaiApiKey || '').trim();
+  if (provider === 'anthropic') return String(settings?.anthropicApiKey || '').trim();
+  return '';
+}
+
+export function isProviderConfigured(provider, settings = {}) {
+  if (provider === 'gemini') return Boolean(getProviderApiKey('gemini', settings));
+  if (provider === 'anthropic') return Boolean(getProviderApiKey('anthropic', settings));
+  if (provider === 'openai') {
+    return Boolean(getProviderApiKey('openai', settings)) || isLocalOpenAiEndpoint(settings?.openaiBaseUrl);
+  }
+  return false;
+}
+
+export function hasAnyConfiguredProvider(settings = {}) {
+  return isProviderConfigured('gemini', settings)
+    || isProviderConfigured('openai', settings)
+    || isProviderConfigured('anthropic', settings);
+}
+
+export function getAvailableModelGroups(settings = {}) {
+  const active = String(settings?.geminiModel || '').trim();
+  const customModel = String(settings?.openaiCustomModel || '').trim();
+  const gemini = ['gemini-helium', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-4-neon'];
+  const openai = [...OPENAI_MODEL_PRESETS];
+  const claude = [...ANTHROPIC_MODEL_PRESETS];
+
+  const isPreset = (id) => gemini.includes(id) || openai.includes(id) || claude.includes(id);
+  const custom = [];
+
+  if (customModel && !isPreset(customModel)) {
+    custom.push(customModel);
+  }
+  if (active && !isPreset(active) && !custom.includes(active)) {
+    if (/^gemini-/i.test(active) && active !== customModel) {
+      gemini.push(active);
+    } else if (/^claude-/i.test(active) && active !== customModel) {
+      claude.push(active);
+    } else {
+      custom.push(active);
+    }
+  }
+
+  return { gemini, openai, claude, custom };
 }

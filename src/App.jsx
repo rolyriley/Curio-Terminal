@@ -16,6 +16,7 @@ import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx';
 import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
+import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
 import { validateMqttUrl } from './services/mqttClient.js';
 import { labActions } from './store/labStore.js';
 import { mqttStore, mqttActions } from './store/mqttStore.js';
@@ -74,6 +75,8 @@ export default function App() {
       <AccountModal />
       <SettingsModal
         onTestGemini={testGeminiConnection}
+        onTestOpenAi={testOpenAiConnection}
+        onTestAnthropic={testAnthropicConnection}
         onListModels={listAvailableModels}
         mqttUrlValidator={validateMqttUrl}
       />

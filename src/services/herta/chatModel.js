@@ -136,6 +136,9 @@ export function toStorageMessage(msg) {
     text,
     createdAt,
   };
+  if (role === 'model' && typeof m.model === 'string' && m.model.trim()) {
+    out.model = m.model.trim();
+  }
   if (toolCalls.length > 0) out.toolCalls = toolCalls;
   if (hadImage) out.hadImage = true;
   return out;
@@ -151,6 +154,7 @@ export function normalizeChatMessage(raw, sessionImagesMap = null) {
   const hadImage = Boolean(src.hadImage || sessionUrls.length > 0 || /data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawText));
   const toolCalls = sanitizeToolCallsForStorage(src.toolCalls);
   const createdAt = toMillis(src.createdAt, 0);
+  const model = typeof src.model === 'string' && src.model.trim() ? src.model.trim() : null;
 
   return {
     id,
@@ -162,6 +166,7 @@ export function normalizeChatMessage(raw, sessionImagesMap = null) {
     imageUrls: sessionUrls,
     streaming: false,
     error: null,
+    model,
     createdAt,
   };
 }

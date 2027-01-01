@@ -2,7 +2,7 @@ import React from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, formatMMSS } from '../../store/timerStore.js';
-import { settingsStore, updateSettings } from '../../services/settings.js';
+import { settingsStore, updateSettings, hasAnyConfiguredProvider } from '../../services/settings.js';
 import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
 const SYNC_DOTS = {
@@ -19,7 +19,7 @@ export function TopBar() {
   const syncStatus = useStore(vaultStore, (s) => s.syncStatus);
   const curios = useStore(vaultStore, (s) => s.curios);
   const timer = useStore(timerStore, (s) => ({ remainingSec: s.remainingSec, running: s.running }));
-  const geminiKey = useStore(settingsStore, (s) => s.geminiApiKey);
+  const hasAnyKey = useStore(settingsStore, (s) => hasAnyConfiguredProvider(s));
   const ui = useStore(settingsStore, (s) => s.ui);
 
   const lvl = getLevelFromXP(profile.xp);
@@ -145,14 +145,14 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => vaultActions.setModal('settings')}
-          title="Settings (Gemini BYOK & MQTT Broker)"
+          title="Settings (LLM Providers, Failover & MQTT)"
           className="btn !px-2 !py-1.5 relative cursor-pointer"
         >
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.3 4.3a1.7 1.7 0 013.4 0l.2 1a7 7 0 011.6.9l.9-.4a1.7 1.7 0 012.3 2.3l-.4.9a7 7 0 01.9 1.6l1 .2a1.7 1.7 0 010 3.4l-1 .2a7 7 0 01-.9 1.6l.4.9a1.7 1.7 0 01-2.3 2.3l-.9-.4a7 7 0 01-1.6.9l-.2 1a1.7 1.7 0 01-3.4 0l-.2-1a7 7 0 01-1.6-.9l-.9.4a1.7 1.7 0 01-2.3-2.3l.4-.9a7 7 0 01-.9-1.6l-1-.2a1.7 1.7 0 010-3.4l1-.2a7 7 0 01.9-1.6l-.4-.9a1.7 1.7 0 012.3-2.3l.9.4a7 7 0 011.6-.9l.2-1z" />
             <circle cx="12" cy="12" r="2.8" />
           </svg>
-          {!geminiKey && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400" />}
+          {!hasAnyKey && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400" />}
         </button>
 
         <button

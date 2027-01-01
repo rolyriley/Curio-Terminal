@@ -162,6 +162,7 @@ export const CloudSync = {
       role: clean.role,
       text: clean.text,
       createdAt: Timestamp.fromMillis(toMillis(clean.createdAt, Date.now())),
+      ...(clean.model ? { model: clean.model } : {}),
       ...(clean.toolCalls ? { toolCalls: clean.toolCalls } : {}),
       ...(clean.hadImage ? { hadImage: true } : {}),
     };

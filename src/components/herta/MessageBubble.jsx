@@ -14,8 +14,16 @@ export function MessageBubble({ msg }) {
 
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
-      <div className="text-[9px] font-mono uppercase tracking-wider text-slate-500 mb-0.5 px-1">
-        {isUser ? 'Operator' : 'The Herta // #83'}
+      <div className="text-[9px] font-mono uppercase tracking-wider text-slate-500 mb-0.5 px-1 flex items-center gap-1.5 flex-wrap">
+        <span>{isUser ? 'Operator' : 'The Herta // #83'}</span>
+        {!isUser && !msg.synthetic && msg.model && (
+          <span
+            className="px-1.5 py-0.2 rounded bg-abyss/90 border border-slate-700/70 text-[8px] font-mono text-cyan-300/85 normal-case tracking-normal"
+            title={`Replied by ${msg.model}`}
+          >
+            {msg.model}
+          </span>
+        )}
       </div>
       <div
         className={`max-w-[92%] rounded-2xl px-3 py-2.5 border ${

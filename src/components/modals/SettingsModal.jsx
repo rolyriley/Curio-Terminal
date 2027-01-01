@@ -2,8 +2,35 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import {
-  settingsStore, updateSettings, clearGeminiKey, DEFAULT_GEMINI_MODEL, GEMINI_MODEL_PRESETS, SETTINGS_STORAGE_KEY,
+  settingsStore,
+  updateSettings,
+  clearGeminiKey,
+  clearOpenAiKey,
+  clearAnthropicKey,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_FALLBACK_CHAIN,
+  GEMINI_MODEL_PRESETS,
+  OPENAI_MODEL_PRESETS,
+  ANTHROPIC_MODEL_PRESETS,
+  SETTINGS_STORAGE_KEY,
+  PROVIDER_META,
+  inferProviderForModel,
+  isPaidProvider,
+  isProviderConfigured,
 } from '../../services/settings.js';
+import {
+  cooldownStore,
+  clearModelCooldown,
+  resetAllCooldowns,
+  formatCooldownRemaining,
+} from '../../services/llmCooldowns.js';
+
+const OPENAI_URL_PRESETS = [
+  { label: 'OpenAI', url: 'https://api.openai.com/v1' },
+  { label: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
+  { label: 'Ollama (Local)', url: 'http://localhost:11434/v1' },
+];
 
 function checkMqttUrlLocal(url) {
   const clean = String(url || '').trim();
@@ -18,29 +45,55 @@ function checkMqttUrlLocal(url) {
   return { level: 'error', warning: 'Browser MQTT requires a WebSocket URL starting with wss:// (e.g. wss://broker.hivemq.com:8884/mqtt).' };
 }
 
-export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) {
+export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onListModels, mqttUrlValidator }) {
   const open = useStore(vaultStore, (s) => s.modal === 'settings');
   const settings = useStore(settingsStore);
+  const cooldownState = useStore(cooldownStore);
 
   const [tab, setTab] = useState('ai');
-  const [showKey, setShowKey] = useState(false);
-  const [apiKey, setApiKey] = useState('');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showOpenAiKey, setShowOpenAiKey] = useState(false);
+  const [showAnthropicKey, setShowAnthropicKey] = useState(false);
+
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [openaiApiKey, setOpenaiApiKey] = useState('');
+  const [openaiBaseUrl, setOpenaiBaseUrl] = useState(DEFAULT_OPENAI_BASE_URL);
+  const [openaiCustomModel, setOpenaiCustomModel] = useState('');
+  const [anthropicApiKey, setAnthropicApiKey] = useState('');
   const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
+
+  const [failoverEnabled, setFailoverEnabled] = useState(true);
+  const [allowPaidFailover, setAllowPaidFailover] = useState(false);
+  const [fallbackChain, setFallbackChain] = useState([...DEFAULT_FALLBACK_CHAIN]);
+  const [addChainModel, setAddChainModel] = useState('');
+
   const [mqttUrl, setMqttUrl] = useState('');
   const [mqttUser, setMqttUser] = useState('');
   const [mqttPass, setMqttPass] = useState('');
   const [mqttTopics, setMqttTopics] = useState('');
   const [mqttClientId, setMqttClientId] = useState('');
   const [autoConnect, setAutoConnect] = useState(false);
-  const [testing, setTesting] = useState(false);
+
+  const [testingProvider, setTestingProvider] = useState(null);
   const [testResult, setTestResult] = useState(null);
   const [loadingModels, setLoadingModels] = useState(false);
   const [liveModels, setLiveModels] = useState([]);
+  const [, setCooldownTick] = useState(0);
 
   useEffect(() => {
     if (!open) return;
-    setApiKey(settings.geminiApiKey);
+    setGeminiApiKey(settings.geminiApiKey);
+    setOpenaiApiKey(settings.openaiApiKey);
+    setOpenaiBaseUrl(settings.openaiBaseUrl || DEFAULT_OPENAI_BASE_URL);
+    setOpenaiCustomModel(settings.openaiCustomModel || '');
+    setAnthropicApiKey(settings.anthropicApiKey);
     setModel(settings.geminiModel);
+    setFailoverEnabled(settings.failover?.enabled !== false);
+    setAllowPaidFailover(Boolean(settings.failover?.allowPaid));
+    setFallbackChain(Array.isArray(settings.failover?.chain) && settings.failover.chain.length > 0
+      ? [...settings.failover.chain]
+      : [...DEFAULT_FALLBACK_CHAIN]);
+    setAddChainModel('');
     setMqttUrl(settings.mqtt.url);
     setMqttUser(settings.mqtt.username);
     setMqttPass(settings.mqtt.password);
@@ -48,46 +101,76 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
     setMqttClientId(settings.mqtt.clientId);
     setAutoConnect(settings.mqtt.autoConnect);
     setTestResult(null);
+    setTestingProvider(null);
     setLiveModels([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !cooldownState.active || cooldownState.active.length === 0) return undefined;
+    const id = setInterval(() => setCooldownTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [open, cooldownState.active.length]);
+
   if (!open) return null;
 
   const urlCheck = mqttUrlValidator ? mqttUrlValidator(mqttUrl) : checkMqttUrlLocal(mqttUrl);
+  const draftSettings = {
+    geminiApiKey: geminiApiKey.trim(),
+    openaiApiKey: openaiApiKey.trim(),
+    openaiBaseUrl: openaiBaseUrl.trim() || DEFAULT_OPENAI_BASE_URL,
+    openaiCustomModel: openaiCustomModel.trim(),
+    anthropicApiKey: anthropicApiKey.trim(),
+    geminiModel: model.trim() || DEFAULT_GEMINI_MODEL,
+  };
+
+  const now = Date.now();
+  const activeCooldowns = (cooldownState.active || [])
+    .filter((c) => c.until > now)
+    .map((c) => ({ ...c, remainingMs: c.until - now }));
+  const cooldownMap = new Map(activeCooldowns.map((c) => [c.model, c]));
 
   const handleSave = (e) => {
     e.preventDefault();
     const topics = mqttTopics.split(',').map((t) => t.trim()).filter(Boolean);
     updateSettings({
-      geminiApiKey: apiKey.trim(),
+      geminiApiKey: geminiApiKey.trim(),
+      openaiApiKey: openaiApiKey.trim(),
+      openaiBaseUrl: openaiBaseUrl.trim().replace(/\/+$/, '') || DEFAULT_OPENAI_BASE_URL,
+      openaiCustomModel: openaiCustomModel.trim(),
+      anthropicApiKey: anthropicApiKey.trim(),
       geminiModel: model.trim() || DEFAULT_GEMINI_MODEL,
+      failover: {
+        enabled: failoverEnabled,
+        allowPaid: allowPaidFailover,
+        chain: fallbackChain.length > 0 ? fallbackChain : [...DEFAULT_FALLBACK_CHAIN],
+      },
       mqtt: { url: mqttUrl.trim(), username: mqttUser, password: mqttPass, topics, clientId: mqttClientId.trim(), autoConnect },
     });
     vaultActions.toast('Settings saved to localStorage.', 'success');
     vaultActions.setModal(null);
   };
 
-  const handleTest = async () => {
-    if (!onTestGemini || !apiKey.trim()) return;
-    setTesting(true);
+  const runTest = async (provider, fn) => {
+    if (!fn) return;
+    setTestingProvider(provider);
     setTestResult(null);
     try {
-      const reply = await onTestGemini(apiKey.trim(), model.trim() || DEFAULT_GEMINI_MODEL);
-      setTestResult({ ok: true, text: reply });
+      const reply = await fn();
+      setTestResult({ ok: true, text: `[${PROVIDER_META[provider]?.label || provider}] ${reply}` });
     } catch (err) {
-      setTestResult({ ok: false, text: err.message || 'Connection failed.' });
+      setTestResult({ ok: false, text: `[${PROVIDER_META[provider]?.label || provider}] ${err.message || 'Connection failed.'}` });
     } finally {
-      setTesting(false);
+      setTestingProvider(null);
     }
   };
 
   const handleFetchModels = async () => {
-    if (!onListModels || !apiKey.trim()) return;
+    if (!onListModels || !geminiApiKey.trim()) return;
     setLoadingModels(true);
     setTestResult(null);
     try {
-      const list = await onListModels(apiKey.trim());
+      const list = await onListModels(geminiApiKey.trim());
       setLiveModels(list);
       setTestResult({ ok: true, text: `Fetched ${list.length} available Gemini models.` });
     } catch (err) {
@@ -97,11 +180,56 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
     }
   };
 
-  const modelChoices = liveModels.length > 0 ? liveModels : GEMINI_MODEL_PRESETS;
+  const moveChainItem = (idx, dir) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= fallbackChain.length) return;
+    setFallbackChain((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
+  };
+
+  const removeChainItem = (modelId) => {
+    setFallbackChain((prev) => prev.filter((id) => id !== modelId));
+  };
+
+  const handleAddChainModel = () => {
+    const clean = addChainModel.trim();
+    if (!clean || fallbackChain.includes(clean)) return;
+    setFallbackChain((prev) => [...prev, clean]);
+    setAddChainModel('');
+  };
+
+  const geminiChoices = liveModels.length > 0 ? liveModels : GEMINI_MODEL_PRESETS;
+  const allKnownModels = Array.from(new Set([
+    ...geminiChoices,
+    ...OPENAI_MODEL_PRESETS,
+    ...ANTHROPIC_MODEL_PRESETS,
+    ...(openaiCustomModel.trim() ? [openaiCustomModel.trim()] : []),
+  ])).filter((id) => !fallbackChain.includes(id));
+
+  const getChainStatusBadge = (id) => {
+    const provider = inferProviderForModel(id, draftSettings);
+    const cd = cooldownMap.get(id);
+    if (cd) {
+      return { text: `cooldown ${formatCooldownRemaining(cd.remainingMs)}`, cls: 'bg-amber-950/60 border-amber-500/45 text-amber-200' };
+    }
+    if (!isProviderConfigured(provider, draftSettings)) {
+      return { text: 'no key', cls: 'bg-slate-900 border-slate-700 text-slate-400' };
+    }
+    if (isPaidProvider(provider) && !allowPaidFailover) {
+      return { text: 'paid-gated', cls: 'bg-violet-950/50 border-violet-500/35 text-violet-300' };
+    }
+    return { text: 'ready', cls: 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' };
+  };
+
+  const openAiReady = isProviderConfigured('openai', draftSettings);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => vaultActions.setModal(null)}>
-      <form onSubmit={handleSave} className="glass-strong hud-corners rounded-2xl w-full max-w-lg p-5 space-y-4 animate-in max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      <form onSubmit={handleSave} className="glass-strong hud-corners rounded-2xl w-full max-w-xl p-5 space-y-4 animate-in max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
             <span className="hud-label">System Configuration</span>
@@ -121,58 +249,326 @@ export function SettingsModal({ onTestGemini, onListModels, mqttUrlValidator }) 
 
         {tab === 'ai' ? (
           <div className="space-y-3">
-            <div className="p-3 rounded-xl bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200 leading-relaxed">
-              Your Gemini API key is stored <strong>strictly in browser localStorage</strong> (<code className="text-cyan-300">{SETTINGS_STORAGE_KEY}</code>). It is never uploaded to Firebase or committed to Git.
+            <div className="p-2.5 rounded-xl bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200 leading-relaxed">
+              All API keys and cooldowns are stored <strong>strictly in browser localStorage</strong> (<code className="text-cyan-300">{SETTINGS_STORAGE_KEY}</code>). Never uploaded to Firebase or committed to Git.
             </div>
-            <div>
-              <label className="hud-label block mb-1">Gemini API Key</label>
+
+            {/* Active Model */}
+            <div className="p-3 rounded-xl bg-void/70 border border-slate-800 space-y-1.5">
+              <label className="hud-label block">Active Model ID</label>
+              <input value={model} onChange={(e) => setModel(e.target.value)} className="input-hud font-mono text-xs" placeholder={DEFAULT_GEMINI_MODEL} />
+              <p className="text-[10px] font-mono text-slate-400">
+                Detected provider: <span className="text-cyan-300">{PROVIDER_META[inferProviderForModel(model, draftSettings)]?.label || 'OpenAI / Compatible'}</span>
+              </p>
+            </div>
+
+            {/* Google Gemini */}
+            <div className="p-3 rounded-xl bg-void/70 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-cyan-200">Google Gemini</span>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${geminiApiKey.trim() ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                  {geminiApiKey.trim() ? 'configured' : 'no key'}
+                </span>
+              </div>
               <div className="flex gap-1.5">
                 <input
-                  type={showKey ? 'text' : 'password'}
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
+                  type={showGeminiKey ? 'text' : 'password'}
+                  value={geminiApiKey}
+                  onChange={(e) => setGeminiApiKey(e.target.value)}
                   placeholder="Enter your Gemini API key..."
-                  className="input-hud font-mono flex-1"
+                  className="input-hud font-mono flex-1 text-xs"
                   autoComplete="off"
                 />
-                <button type="button" onClick={() => setShowKey((v) => !v)} className="btn cursor-pointer">{showKey ? 'Hide' : 'Show'}</button>
-                <button type="button" onClick={() => { setApiKey(''); clearGeminiKey(); }} className="btn btn-danger cursor-pointer">Clear</button>
+                <button type="button" onClick={() => setShowGeminiKey((v) => !v)} className="btn !text-[10px] cursor-pointer">{showGeminiKey ? 'Hide' : 'Show'}</button>
+                <button type="button" onClick={() => { setGeminiApiKey(''); clearGeminiKey(); }} className="btn btn-danger !text-[10px] cursor-pointer">Clear</button>
               </div>
-            </div>
-            <div>
-              <label className="hud-label block mb-1">
-                Model ID {liveModels.length > 0 && <span className="text-emerald-300 normal-case">(live from API)</span>}
-              </label>
-              <div className="flex flex-wrap gap-1.5 mb-2 max-h-24 overflow-y-auto">
-                {modelChoices.map((p) => (
-                  <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-void border-slate-800 text-slate-400'}`}>
-                    {p}
-                  </button>
-                ))}
+              <div>
+                <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+                  {geminiChoices.map((p) => (
+                    <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-0.5 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-abyss border-slate-800 text-slate-400'}`}>
+                      {p}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <input value={model} onChange={(e) => setModel(e.target.value)} className="input-hud font-mono text-xs" placeholder={DEFAULT_GEMINI_MODEL} />
-            </div>
-            {(onTestGemini || onListModels) && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap gap-2">
+              {(onTestGemini || onListModels) && (
+                <div className="flex flex-wrap gap-1.5">
                   {onTestGemini && (
-                    <button type="button" disabled={testing || !apiKey.trim()} onClick={handleTest} className="btn cursor-pointer">
-                      {testing ? 'Testing...' : 'Test Gemini Connection'}
+                    <button
+                      type="button"
+                      disabled={Boolean(testingProvider) || !geminiApiKey.trim()}
+                      onClick={() => runTest('gemini', () => onTestGemini(geminiApiKey.trim(), /^gemini-/i.test(model.trim()) ? model.trim() : DEFAULT_GEMINI_MODEL))}
+                      className="btn !py-1 !text-[10px] cursor-pointer"
+                    >
+                      {testingProvider === 'gemini' ? 'Testing...' : 'Test Gemini'}
                     </button>
                   )}
                   {onListModels && (
-                    <button type="button" disabled={loadingModels || !apiKey.trim()} onClick={handleFetchModels} className="btn cursor-pointer">
+                    <button type="button" disabled={loadingModels || !geminiApiKey.trim()} onClick={handleFetchModels} className="btn !py-1 !text-[10px] cursor-pointer">
                       {loadingModels ? 'Fetching...' : 'Fetch Live Models'}
                     </button>
                   )}
                 </div>
-                {testResult && (
-                  <p className={`text-xs font-mono p-2 rounded-lg border break-words ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
-                    {testResult.text}
-                  </p>
+              )}
+            </div>
+
+            {/* OpenAI / OpenAI-Compatible */}
+            <div className="p-3 rounded-xl bg-void/70 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-violet-200">OpenAI / OpenAI-Compatible</span>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${openAiReady ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                  {openAiReady ? (openaiApiKey.trim() ? 'configured' : 'local endpoint') : 'no key'}
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type={showOpenAiKey ? 'text' : 'password'}
+                  value={openaiApiKey}
+                  onChange={(e) => setOpenaiApiKey(e.target.value)}
+                  placeholder="sk-... (optional for local Ollama)"
+                  className="input-hud font-mono flex-1 text-xs"
+                  autoComplete="off"
+                />
+                <button type="button" onClick={() => setShowOpenAiKey((v) => !v)} className="btn !text-[10px] cursor-pointer">{showOpenAiKey ? 'Hide' : 'Show'}</button>
+                <button type="button" onClick={() => { setOpenaiApiKey(''); clearOpenAiKey(); }} className="btn btn-danger !text-[10px] cursor-pointer">Clear</button>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="hud-label">Custom Base URL</label>
+                  <div className="flex gap-1">
+                    {OPENAI_URL_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setOpenaiBaseUrl(preset.url)}
+                        className="px-1.5 py-0.5 rounded bg-abyss border border-slate-800 hover:border-cyan-400/50 text-[9px] font-mono text-slate-300 cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  value={openaiBaseUrl}
+                  onChange={(e) => setOpenaiBaseUrl(e.target.value)}
+                  placeholder={DEFAULT_OPENAI_BASE_URL}
+                  className="input-hud font-mono text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-1.5 items-end">
+                <div>
+                  <label className="hud-label block mb-1">Custom Model ID (optional override)</label>
+                  <input
+                    value={openaiCustomModel}
+                    onChange={(e) => setOpenaiCustomModel(e.target.value)}
+                    placeholder="e.g. deepseek/deepseek-chat or qwen2.5-coder:7b"
+                    className="input-hud font-mono text-xs"
+                  />
+                </div>
+                {onTestOpenAi && (
+                  <button
+                    type="button"
+                    disabled={Boolean(testingProvider) || !openAiReady}
+                    onClick={() => runTest('openai', () => onTestOpenAi({
+                      apiKey: openaiApiKey.trim(),
+                      baseUrl: openaiBaseUrl.trim() || DEFAULT_OPENAI_BASE_URL,
+                      model: openaiCustomModel.trim() || (inferProviderForModel(model, draftSettings) === 'openai' ? model.trim() : OPENAI_MODEL_PRESETS[0]),
+                    }))}
+                    className="btn !py-2 !text-[10px] cursor-pointer"
+                  >
+                    {testingProvider === 'openai' ? 'Testing...' : 'Test OpenAI'}
+                  </button>
                 )}
               </div>
+              <div className="flex flex-wrap gap-1">
+                {OPENAI_MODEL_PRESETS.map((p) => (
+                  <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-0.5 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-abyss border-slate-800 text-slate-400'}`}>
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Anthropic Claude */}
+            <div className="p-3 rounded-xl bg-void/70 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-200">Anthropic (Claude)</span>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${anthropicApiKey.trim() ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                  {anthropicApiKey.trim() ? 'configured' : 'no key'}
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type={showAnthropicKey ? 'text' : 'password'}
+                  value={anthropicApiKey}
+                  onChange={(e) => setAnthropicApiKey(e.target.value)}
+                  placeholder="sk-ant-..."
+                  className="input-hud font-mono flex-1 text-xs"
+                  autoComplete="off"
+                />
+                <button type="button" onClick={() => setShowAnthropicKey((v) => !v)} className="btn !text-[10px] cursor-pointer">{showAnthropicKey ? 'Hide' : 'Show'}</button>
+                <button type="button" onClick={() => { setAnthropicApiKey(''); clearAnthropicKey(); }} className="btn btn-danger !text-[10px] cursor-pointer">Clear</button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1">
+                  {ANTHROPIC_MODEL_PRESETS.map((p) => (
+                    <button key={p} type="button" onClick={() => setModel(p)} className={`px-2 py-0.5 rounded-lg text-[10px] font-mono border cursor-pointer ${model === p ? 'chip-active' : 'bg-abyss border-slate-800 text-slate-400'}`}>
+                      {p}
+                    </button>
+                  ))}
+                </div>
+                {onTestAnthropic && (
+                  <button
+                    type="button"
+                    disabled={Boolean(testingProvider) || !anthropicApiKey.trim()}
+                    onClick={() => runTest('anthropic', () => onTestAnthropic({
+                      apiKey: anthropicApiKey.trim(),
+                      model: /^claude-/i.test(model.trim()) ? model.trim() : ANTHROPIC_MODEL_PRESETS[0],
+                    }))}
+                    className="btn !py-1 !text-[10px] cursor-pointer"
+                  >
+                    {testingProvider === 'anthropic' ? 'Testing...' : 'Test Claude'}
+                  </button>
+                )}
+              </div>
+              <p className="text-[10px] text-slate-400">
+                Uses <code className="text-cyan-300/80">anthropic-dangerous-direct-browser-access</code> for direct GitHub Pages CORS calls.
+              </p>
+            </div>
+
+            {testResult && (
+              <p className={`text-xs font-mono p-2 rounded-lg border break-words ${testResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/40 border-rose-500/40 text-rose-200'}`}>
+                {testResult.text}
+              </p>
             )}
+
+            {/* Auto-Failover & Cooldowns */}
+            <div className="p-3 rounded-xl bg-void/70 border border-violet-500/30 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white">Auto-Failover & Cooldowns</span>
+                <button
+                  type="button"
+                  onClick={() => setFallbackChain([...DEFAULT_FALLBACK_CHAIN])}
+                  className="text-[10px] font-mono text-cyan-300 hover:underline cursor-pointer"
+                >
+                  Reset Default Chain
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                  <input type="checkbox" checked={failoverEnabled} onChange={(e) => setFailoverEnabled(e.target.checked)} />
+                  <span>Auto-switch model on quota/rate limit (429 / 503 / 402)</span>
+                </label>
+                <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                  <input type="checkbox" checked={allowPaidFailover} onChange={(e) => setAllowPaidFailover(e.target.checked)} />
+                  <span>Allow failover to paid providers (OpenAI / Claude)</span>
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <span className="hud-label block">Fallback Priority Order</span>
+                {fallbackChain.map((id, idx) => {
+                  const badge = getChainStatusBadge(id);
+                  return (
+                    <div key={id} className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-abyss/80 border border-slate-800 text-[10px] font-mono">
+                      <span className="text-slate-500 w-4 shrink-0">#{idx + 1}</span>
+                      <span className="text-slate-100 truncate flex-1">{id}</span>
+                      <span className={`px-1.5 py-0.2 rounded border text-[9px] shrink-0 ${badge.cls}`}>{badge.text}</span>
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveChainItem(idx, -1)}
+                        title="Move up"
+                        aria-label={`Move ${id} up`}
+                        className="px-1 text-slate-400 hover:text-cyan-300 disabled:opacity-25 cursor-pointer"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === fallbackChain.length - 1}
+                        onClick={() => moveChainItem(idx, 1)}
+                        title="Move down"
+                        aria-label={`Move ${id} down`}
+                        className="px-1 text-slate-400 hover:text-cyan-300 disabled:opacity-25 cursor-pointer"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        disabled={fallbackChain.length <= 1}
+                        onClick={() => removeChainItem(id)}
+                        title="Remove from chain"
+                        aria-label={`Remove ${id}`}
+                        className="px-1 text-slate-500 hover:text-rose-400 disabled:opacity-25 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })}
+                {allKnownModels.length > 0 && (
+                  <div className="flex gap-1.5 pt-1">
+                    <select
+                      value={addChainModel}
+                      onChange={(e) => setAddChainModel(e.target.value)}
+                      className="input-hud font-mono text-[10px] flex-1 !py-1"
+                    >
+                      <option value="">+ Select model to add...</option>
+                      {allKnownModels.map((id) => (
+                        <option key={id} value={id}>{id}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!addChainModel}
+                      onClick={handleAddChainModel}
+                      className="btn !py-1 !px-2.5 !text-[10px] cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="hud-label">Active Cooldowns ({activeCooldowns.length})</span>
+                  <button
+                    type="button"
+                    disabled={activeCooldowns.length === 0}
+                    onClick={() => {
+                      resetAllCooldowns();
+                      vaultActions.toast('All LLM cooldowns cleared.', 'info');
+                    }}
+                    className="btn !py-0.5 !px-2 !text-[10px] cursor-pointer disabled:opacity-40"
+                  >
+                    Reset Cooldowns
+                  </button>
+                </div>
+                {activeCooldowns.length === 0 ? (
+                  <p className="text-[10px] font-mono text-slate-500">No models currently in cooldown.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {activeCooldowns.map((cd) => (
+                      <div key={cd.model} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-amber-950/30 border border-amber-500/35 text-[10px] font-mono text-amber-100">
+                        <span className="truncate">{cd.model} • {cd.reason || cd.status}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-amber-300">{formatCooldownRemaining(cd.remainingMs)}</span>
+                          <button
+                            type="button"
+                            onClick={() => clearModelCooldown(cd.model)}
+                            className="text-[9px] text-cyan-300 hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">

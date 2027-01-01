@@ -2,7 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { memoryStore } from '../../store/memoryStore.js';
-import { settingsStore, updateSettings, HERTA_DOCK_MODELS } from '../../services/settings.js';
+import {
+  settingsStore,
+  updateSettings,
+  PROVIDER_META,
+  getAvailableModelGroups,
+  inferProviderForModel,
+  isProviderConfigured,
+} from '../../services/settings.js';
+import {
+  cooldownStore,
+  cooldownManager,
+  clearModelCooldown,
+  formatCooldownRemaining,
+} from '../../services/llmCooldowns.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { MessageBubble } from './MessageBubble.jsx';
 import {
@@ -36,8 +49,19 @@ export function HertaDock() {
   const messages = useStore(hertaStore, (s) => s.messages);
   const isStreaming = useStore(hertaStore, (s) => s.isStreaming);
   const memoryCount = useStore(memoryStore, (s) => s.items.length);
-  const geminiKey = useStore(settingsStore, (s) => s.geminiApiKey);
-  const model = useStore(settingsStore, (s) => s.geminiModel);
+  const settings = useStore(settingsStore);
+  const cooldownState = useStore(cooldownStore);
+  const model = settings.geminiModel;
+  const activeProvider = inferProviderForModel(model, settings);
+  const activeProviderReady = isProviderConfigured(activeProvider, settings);
+  const activeProviderLabel = PROVIDER_META[activeProvider]?.label || activeProvider;
+  const [, setCooldownTick] = useState(0);
+
+  useEffect(() => {
+    if (!cooldownState.active || cooldownState.active.length === 0) return undefined;
+    const id = setInterval(() => setCooldownTick((n) => n + 1), 15000);
+    return () => clearInterval(id);
+  }, [cooldownState.active.length]);
 
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState([]);
@@ -225,9 +249,29 @@ export function HertaDock() {
     if (e.dataTransfer?.files?.length) addImageFiles(e.dataTransfer.files);
   };
 
-  const modelChoices = HERTA_DOCK_MODELS.includes(model)
-    ? HERTA_DOCK_MODELS
-    : [...HERTA_DOCK_MODELS, model];
+  const modelGroups = getAvailableModelGroups(settings);
+  const now = Date.now();
+  const activeCooldownMap = new Map(
+    (cooldownState.active || [])
+      .filter((c) => c.until > now)
+      .map((c) => [c.model, { ...c, remainingMs: c.until - now }]),
+  );
+  const activeCooldown = activeCooldownMap.get(model) || null;
+
+  const formatModelLabel = (id, provider) => {
+    const cd = activeCooldownMap.get(id);
+    if (cd) return `${id} (cooldown ${formatCooldownRemaining(cd.remainingMs)})`;
+    if (!isProviderConfigured(provider, settings)) return `${id} (no key)`;
+    return id;
+  };
+
+  const handleModelChange = (nextModel) => {
+    if (cooldownManager.isInCooldown(nextModel)) {
+      clearModelCooldown(nextModel);
+      vaultActions.toast(`Cooldown cleared for ${nextModel} — ready to retry.`, 'info');
+    }
+    updateSettings({ geminiModel: nextModel });
+  };
 
   const activeChat = activeChatId ? chats.find((c) => c.id === activeChatId) : null;
 
@@ -285,19 +329,43 @@ export function HertaDock() {
           <div className="min-w-0">
             <div className="text-xs font-bold text-white truncate">The Herta // Terminal</div>
             <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${geminiKey ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeProviderReady && !activeCooldown ? 'bg-emerald-400' : 'bg-amber-400'}`} />
               <select
-                aria-label="Select Gemini model"
+                aria-label="Select LLM model"
                 value={model}
                 disabled={isStreaming}
-                onChange={(e) => updateSettings({ geminiModel: e.target.value })}
-                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[132px] outline-none cursor-pointer disabled:opacity-50"
+                onChange={(e) => handleModelChange(e.target.value)}
+                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[146px] outline-none cursor-pointer disabled:opacity-50"
               >
-                {modelChoices.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
+                <optgroup label="Google Gemini">
+                  {modelGroups.gemini.map((m) => (
+                    <option key={m} value={m}>{formatModelLabel(m, 'gemini')}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="OpenAI / Compatible">
+                  {modelGroups.openai.map((m) => (
+                    <option key={m} value={m}>{formatModelLabel(m, 'openai')}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Anthropic Claude">
+                  {modelGroups.claude.map((m) => (
+                    <option key={m} value={m}>{formatModelLabel(m, 'anthropic')}</option>
+                  ))}
+                </optgroup>
+                {modelGroups.custom.length > 0 && (
+                  <optgroup label="Custom">
+                    {modelGroups.custom.map((m) => (
+                      <option key={m} value={m}>{formatModelLabel(m, inferProviderForModel(m, settings))}</option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
-              {!geminiKey && <span className="text-[9px] text-amber-300 shrink-0">no key</span>}
+              {!activeProviderReady && <span className="text-[9px] text-amber-300 shrink-0">no key</span>}
+              {activeProviderReady && activeCooldown && (
+                <span className="text-[9px] text-amber-300 shrink-0">
+                  cd {formatCooldownRemaining(activeCooldown.remainingMs)}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -446,10 +514,10 @@ export function HertaDock() {
       </div>
 
       {/* BYOK Warning Banner */}
-      {!geminiKey && (
+      {!activeProviderReady && (
         <div className="mx-3 mt-3 p-3 rounded-xl bg-amber-950/35 border border-amber-500/45 space-y-2 shrink-0">
           <p className="text-[11px] text-amber-100 leading-relaxed">
-            &ldquo;Bring your own Gemini API key in Settings. Even an Emanator of Erudition isn&rsquo;t running a charity for your compute.&rdquo;
+            &ldquo;Bring your own {activeProviderLabel} API key in Settings — or pick a configured model from the header. Even an Emanator of Erudition isn&rsquo;t running a charity for your compute.&rdquo;
           </p>
           <button type="button" onClick={() => vaultActions.setModal('settings')} className="btn btn-gold w-full !py-1 !text-[10px] cursor-pointer">
             Open Settings → Herta AI (BYOK)
