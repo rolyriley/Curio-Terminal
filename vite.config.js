@@ -22,6 +22,16 @@ export default defineConfig({
           if (id.includes('mqtt')) return 'mqtt';
           if (id.includes('@google/genai')) return 'genai';
           if (id.includes('katex')) return 'katex';
+          if (
+            id.includes('react-markdown')
+            || id.includes('remark-')
+            || id.includes('rehype-')
+            || id.includes('micromark')
+            || id.includes('mdast')
+            || id.includes('hast')
+            || id.includes('unist')
+            || id.includes('vfile')
+          ) return 'markdown';
           return 'vendor';
         },
       },

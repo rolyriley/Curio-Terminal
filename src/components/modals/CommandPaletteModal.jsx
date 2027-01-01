@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, timerActions, formatMMSS } from '../../store/timerStore.js';
+import { hertaActions } from '../../store/hertaStore.js';
 import { updateSettings } from '../../services/settings.js';
 import { rankCommands } from '../../lib/fuzzySearch.js';
 import { UNASSIGNED_SECTOR } from '../../lib/constants.js';
@@ -83,6 +84,31 @@ export function CommandPaletteModal() {
           vaultActions.setModal(null);
           setTimeout(() => document.getElementById('herta-chat-input')?.focus(), 40);
         },
+      },
+      {
+        id: 'act-new-chat',
+        group: 'Actions',
+        icon: '💬',
+        title: 'New Herta Chat',
+        subtitle: 'Start a fresh persistent conversation thread',
+        keywords: ['new', 'chat', 'thread', 'herta', 'conversation', 'history'],
+        badge: 'AI',
+        run: () => {
+          updateSettings({ ui: { dockOpen: true } });
+          hertaActions.startNewChat();
+          vaultActions.setModal(null);
+          setTimeout(() => document.getElementById('herta-chat-input')?.focus(), 40);
+        },
+      },
+      {
+        id: 'act-memory-manager',
+        group: 'Actions',
+        icon: '🧠',
+        title: 'Open Memory Manager',
+        subtitle: 'View, edit, delete, or pause learned facts',
+        keywords: ['memory', 'brain', 'facts', 'learn', 'herta', 'profile'],
+        badge: 'AI',
+        run: () => vaultActions.setModal('memory'),
       },
       {
         id: 'act-forge-new',

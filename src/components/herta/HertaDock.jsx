@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
+import { memoryStore } from '../../store/memoryStore.js';
 import { settingsStore, updateSettings, HERTA_DOCK_MODELS } from '../../services/settings.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { MessageBubble } from './MessageBubble.jsx';
@@ -19,9 +20,22 @@ const QUICK_CHIPS = [
 
 const formatKB = (b) => (!b ? '' : b < 1024 ? `${b} B` : `${Math.round(b / 1024)} KB`);
 
+function formatRelativeTime(ts) {
+  if (!ts) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
 export function HertaDock() {
+  const chats = useStore(hertaStore, (s) => s.chats);
+  const activeChatId = useStore(hertaStore, (s) => s.activeChatId);
+  const syncMode = useStore(hertaStore, (s) => s.syncMode);
   const messages = useStore(hertaStore, (s) => s.messages);
   const isStreaming = useStore(hertaStore, (s) => s.isStreaming);
+  const memoryCount = useStore(memoryStore, (s) => s.items.length);
   const geminiKey = useStore(settingsStore, (s) => s.geminiApiKey);
   const model = useStore(settingsStore, (s) => s.geminiModel);
 
@@ -29,6 +43,9 @@ export function HertaDock() {
   const [attachments, setAttachments] = useState([]);
   const [dragging, setDragging] = useState(false);
   const [listening, setListening] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const speechSupported = isSpeechRecognitionSupported();
   const dockRef = useRef(null);
   const feedRef = useRef(null);
@@ -212,6 +229,44 @@ export function HertaDock() {
     ? HERTA_DOCK_MODELS
     : [...HERTA_DOCK_MODELS, model];
 
+  const activeChat = activeChatId ? chats.find((c) => c.id === activeChatId) : null;
+
+  const handleNewChat = () => {
+    setAttachments([]);
+    setHistoryOpen(false);
+    setRenamingId(null);
+    hertaActions.startNewChat();
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  const handleSelectChat = (chatId) => {
+    setAttachments([]);
+    setRenamingId(null);
+    setHistoryOpen(false);
+    hertaActions.selectChat(chatId);
+  };
+
+  const startRename = (e, chat) => {
+    e.stopPropagation();
+    setRenamingId(chat.id);
+    setRenameDraft(chat.title);
+  };
+
+  const commitRename = (chatId) => {
+    if (renameDraft.trim()) hertaActions.renameChat(chatId, renameDraft.trim());
+    setRenamingId(null);
+    setRenameDraft('');
+  };
+
+  const handleDeleteChat = (e, chat) => {
+    e.stopPropagation();
+    vaultActions.openConfirm(
+      'Delete Chat Thread?',
+      `Delete "${chat.title}" and all ${chat.messageCount || 0} saved message(s)?`,
+      () => hertaActions.deleteChat(chat.id),
+    );
+  };
+
   return (
     <div
       ref={dockRef}
@@ -236,7 +291,7 @@ export function HertaDock() {
                 value={model}
                 disabled={isStreaming}
                 onChange={(e) => updateSettings({ geminiModel: e.target.value })}
-                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[150px] outline-none cursor-pointer disabled:opacity-50"
+                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[132px] outline-none cursor-pointer disabled:opacity-50"
               >
                 {modelChoices.map((m) => (
                   <option key={m} value={m}>{m}</option>
@@ -249,16 +304,145 @@ export function HertaDock() {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => { setAttachments([]); hertaActions.clearChat(); }}
-            title="Clear conversation"
-            className="btn !px-2 !py-1 !text-[10px] cursor-pointer"
+            onClick={() => vaultActions.setModal('memory')}
+            title={`Operator Memory (${memoryCount} saved facts)`}
+            aria-label="Open Memory Manager"
+            className="btn !px-2 !py-1 !text-[10px] relative cursor-pointer !text-violet-200 !border-violet-500/35 hover:!border-cyan-400/55"
           >
-            Clear
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9.5 4a3 3 0 00-3 3 2.8 2.8 0 00-2 2.7 2.8 2.8 0 001.2 2.3A3 3 0 007 17.5V18a2 2 0 002 2h1V4h-.5zM14.5 4a3 3 0 013 3 2.8 2.8 0 012 2.7 2.8 2.8 0 01-1.2 2.3A3 3 0 0117 17.5V18a2 2 0 01-2 2h-1V4h.5z" />
+            </svg>
+            {memoryCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-3.5 h-3.5 px-0.5 rounded-full bg-violet-600 text-white text-[8px] font-mono leading-none flex items-center justify-center border border-void">
+                {memoryCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleNewChat}
+            title="Start a new chat thread"
+            aria-label="New Chat"
+            className="btn !px-2 !py-1 !text-[10px] cursor-pointer !text-cyan-200 !border-cyan-500/35 hover:!border-cyan-400/65"
+          >
+            + New
           </button>
           <button type="button" onClick={() => updateSettings({ ui: { dockOpen: false } })} className="btn !px-2 !py-1 xl:hidden cursor-pointer">
             ✕
           </button>
         </div>
+      </div>
+
+      {/* Chat History Selector & Drawer */}
+      <div className="relative shrink-0 border-b border-slate-800/70 bg-void/55">
+        <button
+          type="button"
+          onClick={() => { setHistoryOpen((v) => !v); setRenamingId(null); }}
+          className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition-colors cursor-pointer"
+          aria-expanded={historyOpen}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncMode === 'cloud' ? 'bg-emerald-400' : 'bg-amber-400/80'}`}
+              title={syncMode === 'cloud' ? 'Synced to Cloud Firestore' : 'Saved locally (sign in to sync)'}
+            />
+            <span className="text-[11px] font-mono text-slate-200 truncate">
+              {activeChat ? activeChat.title : 'New Chat'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-mono text-slate-400">
+            <span className="px-1.5 py-0.2 rounded bg-abyss border border-slate-800">{chats.length}</span>
+            <span>{historyOpen ? '▴' : '▾'}</span>
+          </div>
+        </button>
+
+        {historyOpen && (
+          <div className="absolute inset-x-0 top-full z-30 glass-strong border-b border-violet-500/35 shadow-2xl max-h-72 overflow-y-auto p-2 space-y-1 animate-in">
+            <div className="flex items-center justify-between px-2 py-1">
+              <span className="hud-label">Chat History ({syncMode === 'cloud' ? 'Cloud' : 'Local'})</span>
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="text-[10px] font-mono text-cyan-300 hover:underline cursor-pointer"
+              >
+                + New Chat
+              </button>
+            </div>
+            {chats.length === 0 ? (
+              <p className="text-[11px] font-mono text-slate-500 py-4 text-center">
+                No saved chats yet. Send a message to start one.
+              </p>
+            ) : (
+              chats.map((chat) => {
+                const isActive = chat.id === activeChatId;
+                const isRenaming = renamingId === chat.id;
+                return (
+                  <div
+                    key={chat.id}
+                    onClick={() => !isRenaming && handleSelectChat(chat.id)}
+                    className={`group rounded-xl px-2.5 py-2 border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-violet-600/20 border-violet-400/50'
+                        : 'bg-void/60 border-transparent hover:border-slate-700 hover:bg-white/5'
+                    }`}
+                  >
+                    {isRenaming ? (
+                      <form
+                        onSubmit={(e) => { e.preventDefault(); commitRename(chat.id); }}
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center gap-1"
+                      >
+                        <input
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') { e.stopPropagation(); setRenamingId(null); }
+                          }}
+                          maxLength={40}
+                          autoFocus
+                          className="input-hud flex-1 !py-0.5 !px-2 !text-[11px] font-mono"
+                        />
+                        <button type="submit" className="btn btn-primary !py-0.5 !px-2 !text-[10px] cursor-pointer">Save</button>
+                      </form>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">{chat.title}</div>
+                          <div className="text-[9px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
+                            <span>{formatRelativeTime(chat.updatedAt)}</span>
+                            <span>•</span>
+                            <span>{chat.messageCount || 0} msg{chat.messageCount === 1 ? '' : 's'}</span>
+                            <span className="truncate opacity-70">{chat.model}</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => startRename(e, chat)}
+                            title="Rename chat"
+                            aria-label={`Rename ${chat.title}`}
+                            className="p-1 rounded text-[10px] text-slate-400 hover:text-cyan-300 hover:bg-cyan-500/10 cursor-pointer"
+                          >
+                            ✎
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteChat(e, chat)}
+                            title="Delete chat"
+                            aria-label={`Delete ${chat.title}`}
+                            className="p-1 rounded text-[10px] text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
 
       {/* BYOK Warning Banner */}

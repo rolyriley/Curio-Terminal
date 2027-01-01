@@ -11,24 +11,40 @@ import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
   linkWithCredential, EmailAuthProvider,
 } from 'firebase/auth';
-import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, getDocs } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, getDocs, Timestamp } from 'firebase/firestore';
 import { APP_ID, resolveFirebaseConfig, getInjectedAuthToken } from '../config/firebase.js';
 import {
   normalizeSector, normalizeCurio, normalizeQueueItem, normalizeCountdown, normalizeProfile,
   toFirestoreSector, toFirestoreCurio, toFirestoreQueueItem, toFirestoreCountdown, toFirestoreProfile,
   byCreatedDesc, DEFAULT_PROFILE,
 } from '../lib/schema.js';
+import {
+  normalizeChatThread, normalizeChatMessage, toStorageMessage, toMillis,
+  sortChatsByUpdatedDesc, sortMessagesByCreatedAsc,
+} from './herta/chatModel.js';
+import { normalizeMemoryDoc } from './herta/memoryModel.js';
 
 let fbAuth = null;
 let fbDb = null;
 let currentUser = null;
 let isConfigured = false;
+let bootStarted = false;
 let unsubscribers = [];
+const authSubscribers = new Set();
 let handlers = { onData: () => {}, onStatus: () => {}, onUser: () => {} };
 
 const userCol = (name) => collection(fbDb, 'artifacts', APP_ID, 'users', currentUser.uid, name);
 const userDoc = (name, id) => doc(fbDb, 'artifacts', APP_ID, 'users', currentUser.uid, name, String(id));
+const userChatMessagesCol = (chatId) => collection(fbDb, 'artifacts', APP_ID, 'users', currentUser.uid, 'chats', String(chatId), 'messages');
+const userChatMessageDoc = (chatId, msgId) => doc(fbDb, 'artifacts', APP_ID, 'users', currentUser.uid, 'chats', String(chatId), 'messages', String(msgId));
 const ready = () => Boolean(fbDb && currentUser);
+
+function notifyAuth() {
+  const meta = { configured: isConfigured, ready: ready() };
+  authSubscribers.forEach((fn) => {
+    try { fn(currentUser, meta); } catch { /* noop */ }
+  });
+}
 
 function detachListeners() {
   unsubscribers.forEach((fn) => { try { fn(); } catch { /* noop */ } });
@@ -77,7 +93,16 @@ const safe = (label, fn) => async (...args) => {
 };
 
 export const CloudSync = {
-  getStatus: () => ({ configured: isConfigured, user: currentUser }),
+  getStatus: () => ({ configured: isConfigured, user: currentUser, ready: ready() }),
+
+  subscribeAuth(fn) {
+    if (typeof fn !== 'function') return () => {};
+    authSubscribers.add(fn);
+    if (bootStarted) {
+      try { fn(currentUser, { configured: isConfigured, ready: ready() }); } catch { /* noop */ }
+    }
+    return () => authSubscribers.delete(fn);
+  },
 
   saveSector: safe('Save sector', (s) => s?.id && setDoc(userDoc('sectors', s.id), toFirestoreSector(s))),
   deleteSector: safe('Delete sector', (id) => id && deleteDoc(userDoc('sectors', id))),
@@ -88,6 +113,88 @@ export const CloudSync = {
   saveCountdown: safe('Save countdown', (cd) => cd?.id && setDoc(userDoc('countdowns', cd.id), toFirestoreCountdown(cd))),
   deleteCountdown: safe('Delete countdown', (id) => id && deleteDoc(userDoc('countdowns', id))),
   saveProfile: safe('Save profile', (p) => p && setDoc(userDoc('meta', 'profile'), toFirestoreProfile(p), { merge: true })),
+
+  // --- Multi-Chat History (artifacts/{APP_ID}/users/{uid}/chats/{chatId}) ---
+  listenChats(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userCol('chats'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => normalizeChatThread({ ...d.data(), id: d.id }))
+          .filter((t) => t.id);
+        onData(sortChatsByUpdatedDesc(list));
+      },
+      (err) => console.error('Chats sync error:', err),
+    );
+  },
+
+  listenChatMessages(chatId, onData) {
+    if (!ready() || !chatId) return () => {};
+    return onSnapshot(
+      userChatMessagesCol(chatId),
+      (snap) => {
+        const msgs = snap.docs
+          .map((d) => normalizeChatMessage({ ...d.data(), id: d.id }))
+          .filter((m) => m.id);
+        onData(sortMessagesByCreatedAsc(msgs));
+      },
+      (err) => console.error('Chat messages sync error:', err),
+    );
+  },
+
+  saveChatThread: safe('Save chat thread', (thread) => {
+    if (!thread?.id) return null;
+    const norm = normalizeChatThread(thread);
+    return setDoc(userDoc('chats', norm.id), {
+      title: norm.title,
+      createdAt: Timestamp.fromMillis(toMillis(norm.createdAt, Date.now())),
+      updatedAt: Timestamp.fromMillis(toMillis(norm.updatedAt, Date.now())),
+      model: norm.model,
+      messageCount: norm.messageCount,
+    });
+  }),
+
+  saveChatMessage: safe('Save chat message', (chatId, msg) => {
+    if (!chatId || !msg?.id) return null;
+    const clean = toStorageMessage(msg);
+    const body = {
+      role: clean.role,
+      text: clean.text,
+      createdAt: Timestamp.fromMillis(toMillis(clean.createdAt, Date.now())),
+      ...(clean.toolCalls ? { toolCalls: clean.toolCalls } : {}),
+      ...(clean.hadImage ? { hadImage: true } : {}),
+    };
+    return setDoc(userChatMessageDoc(chatId, clean.id), body);
+  }),
+
+  deleteChatThread: safe('Delete chat thread', async (chatId) => {
+    if (!chatId) return;
+    const snap = await getDocs(userChatMessagesCol(chatId));
+    await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+    await deleteDoc(userDoc('chats', chatId));
+  }),
+
+  // --- Persistent User Memory (artifacts/{APP_ID}/users/{uid}/profile/memory) ---
+  listenUserMemory(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userDoc('profile', 'memory'),
+      (snap) => {
+        if (snap.exists()) onData(normalizeMemoryDoc(snap.data()));
+        else onData(normalizeMemoryDoc({ items: [], autoLearnEnabled: true }));
+      },
+      (err) => console.error('User memory sync error:', err),
+    );
+  },
+
+  saveUserMemory: safe('Save user memory', (memoryDoc) => {
+    const norm = normalizeMemoryDoc(memoryDoc);
+    return setDoc(userDoc('profile', 'memory'), {
+      items: norm.items,
+      autoLearnEnabled: norm.autoLearnEnabled,
+    });
+  }),
 
   wipeAllData: safe('Wipe cloud data', () => Promise.all([
     clearCollection('sectors'), clearCollection('curios'), clearCollection('queue'), clearCollection('countdowns'),
@@ -121,6 +228,7 @@ export const CloudSync = {
       currentUser = fbAuth.currentUser;
       handlers.onUser(currentUser);
       attachListeners(currentUser);
+      notifyAuth();
     } else {
       await createUserWithEmailAndPassword(fbAuth, email, password);
     }
@@ -140,10 +248,12 @@ export const CloudSync = {
 
 export async function bootCloudSync(h) {
   handlers = { ...handlers, ...h };
+  bootStarted = true;
   const cfg = resolveFirebaseConfig();
   if (!cfg) {
     isConfigured = false;
     handlers.onStatus('local', 'Local Mode');
+    notifyAuth();
     return;
   }
   try {
@@ -165,6 +275,7 @@ export async function bootCloudSync(h) {
     currentUser = fbAuth.currentUser;
     handlers.onUser(currentUser);
     if (currentUser) attachListeners(currentUser);
+    notifyAuth();
 
     onAuthStateChanged(fbAuth, (user) => {
       currentUser = user;
@@ -174,9 +285,11 @@ export async function bootCloudSync(h) {
         detachListeners();
         handlers.onStatus('signedout', 'Sign In');
       }
+      notifyAuth();
     });
   } catch (err) {
     console.error('Cloud sync boot error:', err);
     handlers.onStatus('error', 'Sync Offline');
+    notifyAuth();
   }
 }

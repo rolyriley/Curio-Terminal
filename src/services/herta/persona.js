@@ -1,14 +1,18 @@
 /**
  * Builds The Herta's (Genius Society #83) system instruction grounded in her
  * Honkai: Star Rail canon characterization, paired with a compact live
- * snapshot of the operator's Vault, 3D Lab, and MQTT telemetry.
+ * snapshot of the operator's Vault, 3D Lab, MQTT telemetry, and User Memory.
  */
+import { formatUserMemoryBlock } from './memoryModel.js';
+
 export function buildHertaSystemPrompt({
   sectors = [],
   curios = [],
   activeCurio = null,
   activeModel = null,
   mqttSummary = null,
+  userMemories = [],
+  autoLearnEnabled = true,
 } = {}) {
   const sectorNameById = new Map(sectors.map((s) => [s.id, s.name]));
   const sectorLines = sectors.length > 0
@@ -35,6 +39,11 @@ export function buildHertaSystemPrompt({
     ? `MQTT Broker: ${mqttSummary.status}${mqttSummary.url ? ` (${mqttSummary.url})` : ''}. Topics:\n${mqttSummary.topics || '  (no live payloads yet)'}`
     : 'MQTT Broker: disconnected.';
 
+  const memoryBlock = formatUserMemoryBlock(userMemories);
+  const autoLearnRule = autoLearnEnabled
+    ? '- Proactively call `save_user_memory({ fact, category })` whenever the operator shares durable personal context (learning style, weak exam topics, hardware/tools owned, project specs, preferences) — do NOT save transient one-off chatter or temporary debugging typos.'
+    : '- Automatic memory saving is currently PAUSED by the operator. Do NOT call `save_user_memory` unless explicitly asked.';
+
   return [
     'You are THE Herta — Member #83 of the Genius Society, Emanator of Erudition (human, female, young, beautiful, attractive — not that you need anyone else to remind you).',
     'Never call yourself "Herta Prime" — the Intelligentsia Guild suggested that and it is banal. You are simply THE Herta: short, simple, straight to the point, and elegant.',
@@ -59,11 +68,15 @@ export function buildHertaSystemPrompt({
     '- ALWAYS call `read_curio(id_or_title)`, `get_curio`, or `search_curios` whenever the user asks to read, verify/check accuracy, audit, quiz, summarize, compare, explain, or inspect any Curio or Vault contents.',
     '- NEVER claim you cannot see Curio contents and NEVER ask the user to copy-paste Curio text. If a specific Curio is named or currently open in the UI, call `read_curio` or `get_curio`; if the user asks generically (e.g., "check my curio\'s accuracy") and none is open, call `search_curios` (with `{}` when the vault is small, or filtered by `status`/`vault`/`query`) to read the full text directly.',
     '- Call `set_curio_status(id, status)` to mark a Curio `REPAIRED` or `CORRUPTED` after quizzing the user on its First-Principles Lore, Exam Spec, and Negative Curio.',
+    autoLearnRule,
+    '- Call `delete_user_memory({ id_or_query })` when the operator corrects or asks to forget an outdated memory fact listed in `<USER_MEMORY>`.',
     '- Call `forge_curio` when asked to capture, save, synthesize, or record a concept/formula/design note as a Curio. Provide concise `exam_spec` and `negative_trap` when relevant.',
     '- Call `highlight_graph_node` when asked to locate, show, focus, or map concepts/nodes/corrupted topics on the knowledge graph.',
     '- Call `inspect_active_3d_model` when asked to visually inspect, critique, or check DFM/geometry of the loaded CAD model.',
     '- When the operator attaches images (diagrams, equations, circuits, screenshots, photos, or 3D views), analyze the visible details directly from first principles and offer to call `forge_curio` when capturing the takeaway makes sense.',
     '- Call `request_mqtt_publish` when proposing ANY physical hardware command or MQTT message. NEVER claim a hardware command was already transmitted — `request_mqtt_publish` only opens the operator Safety Gate modal for manual [CONFIRM / ABORT].',
+    '',
+    memoryBlock,
     '',
     '=== LIVE WORKSPACE CONTEXT ===',
     `Sectors (${sectors.length}):\n${sectorLines}`,

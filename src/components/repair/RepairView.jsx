@@ -4,7 +4,7 @@ import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { getSectorStyle, TEMPLATES, UNASSIGNED_SECTOR } from '../../lib/constants.js';
 import { isCurioDue, computeSm2Review, formatIntervalLabel, formatDueBadge } from '../../lib/sm2.js';
 import { RichText } from '../common/RichText.jsx';
-import { MathText } from '../common/MathText.jsx';
+import { RichMathText } from '../common/RichMathText.js';
 
 const DUE_TONE_CLASSES = {
   overdue: 'bg-rose-500/20 text-rose-200 border-rose-500/45',
@@ -317,7 +317,7 @@ export function RepairView() {
                       <div className="p-4 rounded-xl bg-void border border-slate-700 space-y-1">
                         <p className="hud-label !text-slate-400">Your Cold Recall</p>
                         <div className="text-sm font-mono text-slate-200 whitespace-pre-wrap">
-                          <MathText text={draft} />
+                          <RichMathText text={draft} />
                         </div>
                       </div>
                       <div className="p-4 rounded-xl bg-void border border-cyan-500/40 space-y-1">

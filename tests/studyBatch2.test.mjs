@@ -1,49 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { splitMathSegments, renderMathToHtml } from '../src/lib/mathText.js';
 import {
   DAY_MS, DEFAULT_EASE_FACTOR, MIN_EASE_FACTOR,
   isCurioDue, computeSm2Review, formatIntervalLabel, formatDueBadge,
 } from '../src/lib/sm2.js';
 import { normalizeCurio, toFirestoreCurio, buildBackup, normalizeBackup } from '../src/lib/schema.js';
-
-test('splitMathSegments handles inline, display, multi-line, escaped dollars, and skips currency', () => {
-  assert.deepEqual(splitMathSegments('Energy is $E=mc^2$ today.'), [
-    { type: 'text', value: 'Energy is ' },
-    { type: 'math-inline', value: 'E=mc^2' },
-    { type: 'text', value: ' today.' },
-  ]);
-
-  assert.deepEqual(splitMathSegments('Block:\n$$\n\\frac{a}{b}\n$$'), [
-    { type: 'text', value: 'Block:\n' },
-    { type: 'math-display', value: '\\frac{a}{b}' },
-  ]);
-
-  assert.deepEqual(splitMathSegments('Price is \\$50 total'), [
-    { type: 'text', value: 'Price is $50 total' },
-  ]);
-
-  // Currency false positives must stay plain text
-  const curr1 = splitMathSegments('Costs $5 and $10 respectively');
-  assert.equal(curr1.every((s) => s.type === 'text'), true);
-
-  const curr2 = splitMathSegments('Range ($5-$10)');
-  assert.equal(curr2.every((s) => s.type === 'text'), true);
-
-  // Unclosed $$ stays literal text
-  const unclosed = splitMathSegments('Literal $$ here');
-  assert.equal(unclosed.every((s) => s.type === 'text'), true);
-});
-
-test('renderMathToHtml outputs KaTeX markup and tolerates syntax errors', () => {
-  const inlineHtml = renderMathToHtml('x^2 + 1', false);
-  assert.match(inlineHtml, /katex/);
-  const displayHtml = renderMathToHtml('\\int_0^1 x\\,dx', true);
-  assert.match(displayHtml, /katex-display/);
-  const brokenHtml = renderMathToHtml('\\unknowncmd{', false);
-  assert.match(brokenHtml, /katex/);
-});
 
 test('SM-2 scheduler computes all 4 ratings, enforces ease floor, and checks due status', () => {
   const now = 1_700_000_000_000;

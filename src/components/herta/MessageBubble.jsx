@@ -1,83 +1,6 @@
 import React, { useState } from 'react';
 import { ToolCallLog } from './ToolCallLog.jsx';
-import { MathText } from '../common/MathText.jsx';
-import { renderMathToHtml } from '../../lib/mathText.js';
-
-function renderInline(text) {
-  // Split inline code first so backticks never get parsed as LaTeX or bold.
-  const codeParts = String(text).split(/(`[^`]+`)/g);
-  return codeParts.map((part, ci) => {
-    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
-      return (
-        <code key={`c-${ci}`} className="font-mono text-[11px] px-1 rounded bg-violet-500/15 text-cyan-200">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    const boldParts = part.split(/(\*\*[^*]+\*\*)/g);
-    return (
-      <React.Fragment key={`t-${ci}`}>
-        {boldParts.map((bp, bi) => {
-          if (bp.startsWith('**') && bp.endsWith('**') && bp.length >= 4) {
-            return (
-              <strong key={bi} className="text-white font-semibold">
-                <MathText text={bp.slice(2, -2)} />
-              </strong>
-            );
-          }
-          return <MathText key={bi} text={bp} />;
-        })}
-      </React.Fragment>
-    );
-  });
-}
-
-function SafeMarkdown({ text }) {
-  const blocks = String(text || '').split(/(```[\s\S]*?```)/g);
-  return (
-    <div className="space-y-1.5 text-xs leading-relaxed break-words">
-      {blocks.map((block, idx) => {
-        if (block.startsWith('```') && block.endsWith('```')) {
-          const inner = block.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\n/, '');
-          return (
-            <pre key={idx} className="p-2.5 rounded-lg bg-void border border-violet-500/25 font-mono text-[11px] text-cyan-100 overflow-x-auto">
-              <code>{inner}</code>
-            </pre>
-          );
-        }
-        // Split display math blocks ($$...$$) before line-by-line markdown parsing.
-        const mathChunks = block.split(/(\$\$[\s\S]+?\$\$)/g);
-        return mathChunks.map((chunk, mi) => {
-          if (chunk.startsWith('$$') && chunk.endsWith('$$') && chunk.length > 4) {
-            const expr = chunk.slice(2, -2).trim();
-            if (expr) {
-              return (
-                <div
-                  key={`${idx}-m-${mi}`}
-                  className="my-1.5 overflow-x-auto"
-                  dangerouslySetInnerHTML={{ __html: renderMathToHtml(expr, true) }}
-                />
-              );
-            }
-          }
-          return chunk.split('\n').map((line, li) => {
-            if (!line.trim()) return <div key={`${idx}-${mi}-${li}`} className="h-1" />;
-            const bullet = /^[-*]\s+(.*)$/.exec(line);
-            if (bullet) {
-              return (
-                <div key={`${idx}-${mi}-${li}`} className="flex gap-1.5 pl-1">
-                  <span className="text-violet-400 shrink-0">•</span>
-                  <span>{renderInline(bullet[1])}</span>
-                </div>
-              );
-            }
-            return <p key={`${idx}-${mi}-${li}`}>{renderInline(line)}</p>;
-          });
-        });
-      })}
-    </div>
-  );
-}
+import { RichMathText } from '../common/RichMathText.js';
 
 export function MessageBubble({ msg }) {
   const [zoomUrl, setZoomUrl] = useState(null);
@@ -85,6 +8,9 @@ export function MessageBubble({ msg }) {
   const imgs = Array.isArray(msg.imageUrls) && msg.imageUrls.length > 0
     ? msg.imageUrls
     : msg.imageUrl ? [msg.imageUrl] : [];
+  const memoryChanged = Array.isArray(msg.toolCalls) && msg.toolCalls.some(
+    (tc) => (tc.name === 'save_user_memory' || tc.name === 'delete_user_memory') && tc.status === 'done',
+  );
 
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
@@ -119,7 +45,12 @@ export function MessageBubble({ msg }) {
             ))}
           </div>
         )}
-        {msg.text && <SafeMarkdown text={msg.text} />}
+        {msg.hadImage && imgs.length === 0 && (
+          <div className="mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-200/85">
+            📎 Image attached in earlier session
+          </div>
+        )}
+        {msg.text && <RichMathText text={msg.text} className="text-xs leading-relaxed" />}
         {msg.streaming && !msg.text && (
           <span className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300">
             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
@@ -130,6 +61,11 @@ export function MessageBubble({ msg }) {
           <p className="mt-1.5 text-[11px] font-mono text-rose-200 bg-rose-950/50 border border-rose-500/40 rounded-lg p-2">
             {msg.error}
           </p>
+        )}
+        {memoryChanged && (
+          <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono text-emerald-200">
+            ◈ Memory updated
+          </div>
         )}
         <ToolCallLog calls={msg.toolCalls} />
       </div>

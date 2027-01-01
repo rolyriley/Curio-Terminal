@@ -7,9 +7,45 @@
  * Safety Gate modal.
  */
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { memoryActions } from '../../store/memoryStore.js';
 import { getActiveUiCurio, lookupCurio, queryCurios, resolveCurioStatusUpdate } from './curioQuery.js';
 
 export const HERTA_INTERACTION_TOOLS = [
+  {
+    type: 'function',
+    name: 'save_user_memory',
+    description: 'Save or update a durable fact about the operator (learning style, weak exam topics, hardware/tools owned, project specs, preferences) across all chats and devices. Do NOT save transient one-off chatter.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fact: {
+          type: 'string',
+          description: 'Short, crisp factual statement about the operator (max ~300 chars).',
+        },
+        category: {
+          type: 'string',
+          enum: ['academics', 'hardware', 'preferences', 'goals', 'general'],
+          description: 'Category bucket for organizing the memory.',
+        },
+      },
+      required: ['fact', 'category'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'delete_user_memory',
+    description: 'Delete an outdated, incorrect, or unwanted saved memory about the operator by ID or matching keywords.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id_or_query: {
+          type: 'string',
+          description: 'Memory ID shown in <USER_MEMORY> (e.g. mem_xxx) or distinctive phrase matching the fact.',
+        },
+      },
+      required: ['id_or_query'],
+    },
+  },
   {
     type: 'function',
     name: 'read_curio',
@@ -147,6 +183,20 @@ function extractDefaultSpec(content) {
 export async function executeHertaTool(call, bridges = {}) {
   const name = call?.name;
   const args = call?.args && typeof call.args === 'object' ? call.args : {};
+
+  if (name === 'save_user_memory') {
+    const res = memoryActions.saveMemory({
+      fact: args.fact,
+      category: args.category || 'general',
+      source: 'herta',
+    });
+    return { response: res };
+  }
+
+  if (name === 'delete_user_memory') {
+    const res = memoryActions.deleteMemory(args.id_or_query, { source: 'herta' });
+    return { response: res };
+  }
 
   if (name === 'read_curio' || name === 'get_curio') {
     const state = vaultStore.getState();

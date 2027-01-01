@@ -14,14 +14,19 @@ import { ScratchpadDrawer } from './components/modals/ScratchpadDrawer.jsx';
 import { ToastStack } from './components/common/ToastStack.jsx';
 import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx';
+import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { validateMqttUrl } from './services/mqttClient.js';
 import { labActions } from './store/labStore.js';
 import { mqttStore, mqttActions } from './store/mqttStore.js';
+import { memoryActions } from './store/memoryStore.js';
+import { hertaActions } from './store/hertaStore.js';
 
 export default function App() {
   useEffect(() => {
     vaultActions.boot();
+    memoryActions.boot();
+    hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
   }, []);
@@ -78,6 +83,7 @@ export default function App() {
       <ScratchpadDrawer />
       <SafetyGateModal />
       <CommandPaletteModal />
+      <MemoryManagerModal />
       <ToastStack />
     </div>
   );
