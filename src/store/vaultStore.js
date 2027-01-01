@@ -5,6 +5,7 @@ import {
 } from '../lib/schema.js';
 import { COLOR_STYLES, getLevelFromXP, getRankName } from '../lib/constants.js';
 import { playSFX, setAudioEnabled } from '../lib/audio.js';
+import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -280,30 +281,48 @@ export const vaultActions = {
     const c = get().curios.find((x) => x.id === id);
     if (!c) return;
     const combo = get().repairCombo;
-    if (rating === 'good') {
+    const sched = computeSm2Review(c, rating);
+    const patch = {
+      status: sched.status,
+      streak: sched.streak,
+      intervalDays: sched.intervalDays,
+      easeFactor: sched.easeFactor,
+      nextReviewAt: sched.nextReviewAt,
+    };
+    const nextLabel = formatIntervalLabel(sched.intervalDays);
+
+    if (sched.rating === 'again') {
+      set({ repairCombo: 0 });
+      vaultActions.updateCurio(id, patch);
+      playSFX('miss');
+      toast('Again — re-queued for immediate recall.', 'error');
+    } else if (sched.rating === 'hard') {
       const nextCombo = combo + 1;
       set({ repairCombo: nextCombo });
-      vaultActions.updateCurio(id, { status: 'repaired', streak: (c.streak || 0) + 1 });
-      playSFX('repair');
-      awardXP(15 + Math.min(nextCombo * 2, 20), `Repaired "${c.title}"`);
-    } else if (rating === 'shaky') {
-      set({ repairCombo: Math.max(0, combo - 1) });
-      vaultActions.updateCurio(id, { status: 'corrupted' });
+      vaultActions.updateCurio(id, patch);
       playSFX('click');
-      awardXP(5, 'Partial recall — kept in queue');
+      awardXP(10, `Hard — next review in ${nextLabel}`);
+    } else if (sched.rating === 'easy') {
+      const nextCombo = combo + 1;
+      set({ repairCombo: nextCombo });
+      vaultActions.updateCurio(id, patch);
+      playSFX('repair');
+      awardXP(20 + Math.min(nextCombo * 2, 20), `Easy — "${c.title}" (${nextLabel})`);
     } else {
-      set({ repairCombo: 0 });
-      vaultActions.updateCurio(id, { status: 'corrupted', streak: 0 });
-      playSFX('miss');
-      toast('Still Corrupted — Re-queued for another pass.', 'error');
+      const nextCombo = combo + 1;
+      set({ repairCombo: nextCombo });
+      vaultActions.updateCurio(id, patch);
+      playSFX('repair');
+      awardXP(15 + Math.min(nextCombo * 2, 20), `Repaired "${c.title}" (${nextLabel})`);
     }
   },
 
   corruptAllDrillable() {
+    const now = Date.now();
     const updated = [];
     const next = get().curios.map((c) => {
       if (c.drillable === false) return c;
-      const u = { ...c, status: 'corrupted', streak: 0, updatedAt: Date.now() };
+      const u = { ...c, status: 'corrupted', streak: 0, intervalDays: 0, nextReviewAt: now, updatedAt: now };
       updated.push(u);
       return u;
     });

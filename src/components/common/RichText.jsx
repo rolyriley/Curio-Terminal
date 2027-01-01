@@ -2,6 +2,7 @@ import React from 'react';
 import { splitWikiSegments, findCurioByTitle } from '../../lib/wikilinks.js';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { MathText } from './MathText.jsx';
 
 export function RichText({ text, className = '' }) {
   const curios = useStore(vaultStore, (s) => s.curios);
@@ -10,7 +11,7 @@ export function RichText({ text, className = '' }) {
   return (
     <div className={`whitespace-pre-wrap break-words ${className}`}>
       {segments.map((seg, i) => {
-        if (seg.type === 'text') return <React.Fragment key={i}>{seg.value}</React.Fragment>;
+        if (seg.type === 'text') return <MathText key={i} text={seg.value} />;
         const existing = findCurioByTitle(curios, seg.value);
         if (existing) {
           return (

@@ -1,5 +1,6 @@
 import React from 'react';
 import { getSectorStyle, TEMPLATES, UNASSIGNED_SECTOR } from '../../lib/constants.js';
+import { MathText } from '../common/MathText.jsx';
 
 export function CurioCard({ curio, sector, onInspect }) {
   const sec = sector || UNASSIGNED_SECTOR;
@@ -52,11 +53,13 @@ export function CurioCard({ curio, sector, onInspect }) {
             <h3 className="text-sm font-bold text-white leading-snug line-clamp-2">{curio.title}</h3>
             <span className="text-[10px] font-mono shrink-0">{rarity}</span>
           </div>
-          <p className="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">{curio.lore}</p>
+          <p className="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">
+            <MathText text={curio.lore} />
+          </p>
         </div>
 
         <div className="p-2 rounded-xl bg-void/90 border border-slate-800/90 font-mono text-[11px] text-cyan-200 line-clamp-2">
-          {curio.examSpec}
+          <MathText text={curio.examSpec} />
         </div>
       </div>
 

@@ -106,6 +106,9 @@ export function formatCurioRecord(curio, { sectors = [], curios = [], maxFieldCh
     backlinks: backlinks.map((x) => ({ id: x.id, title: x.title })),
     unresolvedWikiLinks,
     modelRef,
+    nextReviewAt: toIsoOrNull(curio.nextReviewAt),
+    intervalDays: Number(curio.intervalDays) || 0,
+    easeFactor: Number(curio.easeFactor) >= 1.3 ? Number(curio.easeFactor) : 2.5,
     createdAt: toIsoOrNull(curio.createdAt),
     updatedAt: toIsoOrNull(curio.updatedAt),
   };

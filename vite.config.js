@@ -21,6 +21,7 @@ export default defineConfig({
           if (id.includes('force-graph') || id.includes('d3-')) return 'graph';
           if (id.includes('mqtt')) return 'mqtt';
           if (id.includes('@google/genai')) return 'genai';
+          if (id.includes('katex')) return 'katex';
           return 'vendor';
         },
       },

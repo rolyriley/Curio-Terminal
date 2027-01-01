@@ -9,6 +9,7 @@ import { HubView } from '../hub/HubView.jsx';
 import { HologramLabView } from '../lab/HologramLabView.jsx';
 import { TelemetryView } from '../telemetry/TelemetryView.jsx';
 import { labStore, labActions } from '../../store/labStore.js';
+import { isCurioDue } from '../../lib/sm2.js';
 
 const COMMAND_TABS = [
   { id: 'graph', label: 'Knowledge Graph', icon: '🕸' },
@@ -29,11 +30,12 @@ export function CenterStage() {
   const editingCurioId = useStore(vaultStore, (s) => s.editingCurioId);
   const savedModels = useStore(labStore, (s) => s.savedModels);
 
-  const corruptedCount = curios.filter((c) => c.drillable !== false && c.status !== 'repaired').length;
+  const dueCount = curios.filter((c) => isCurioDue(c)).length;
 
   const renderTabBtn = (t, badge = null) => {
     const active = centerTab === t.id;
     const label = t.id === 'forge' && editingCurioId ? 'Editing' : t.label;
+    const isDueBadge = t.id === 'repair' && typeof badge === 'number' && badge > 0;
     return (
       <button
         key={t.id}
@@ -49,11 +51,11 @@ export function CenterStage() {
         <span>{label}</span>
         {badge !== null && (
           <span className={`px-1.5 py-0.2 rounded text-[10px] ${
-            t.id === 'repair' && badge > 0
+            isDueBadge
               ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
               : 'bg-void/80 text-slate-400 border border-slate-800'
           }`}>
-            {badge}
+            {isDueBadge ? `Due ${badge}` : badge}
           </span>
         )}
       </button>
@@ -70,7 +72,7 @@ export function CenterStage() {
         <div className="flex items-center gap-1 shrink-0">
           {OPS_TABS.map((t) => renderTabBtn(
             t,
-            t.id === 'vault' ? curios.length : t.id === 'repair' ? corruptedCount : null,
+            t.id === 'vault' ? curios.length : t.id === 'repair' ? dueCount : null,
           ))}
         </div>
       </nav>

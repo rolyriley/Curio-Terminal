@@ -57,7 +57,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-void text-slate-200">
+    <div className="h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200">
       <TopBar />
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         <LeftSidebar />

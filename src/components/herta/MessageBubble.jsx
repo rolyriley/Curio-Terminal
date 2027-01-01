@@ -1,12 +1,34 @@
 import React, { useState } from 'react';
 import { ToolCallLog } from './ToolCallLog.jsx';
+import { MathText } from '../common/MathText.jsx';
+import { renderMathToHtml } from '../../lib/mathText.js';
 
 function renderInline(text) {
-  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((p, i) => {
-    if (p.startsWith('**') && p.endsWith('**')) return <strong key={i} className="text-white font-semibold">{p.slice(2, -2)}</strong>;
-    if (p.startsWith('`') && p.endsWith('`')) return <code key={i} className="font-mono text-[11px] px-1 rounded bg-violet-500/15 text-cyan-200">{p.slice(1, -1)}</code>;
-    return <React.Fragment key={i}>{p}</React.Fragment>;
+  // Split inline code first so backticks never get parsed as LaTeX or bold.
+  const codeParts = String(text).split(/(`[^`]+`)/g);
+  return codeParts.map((part, ci) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code key={`c-${ci}`} className="font-mono text-[11px] px-1 rounded bg-violet-500/15 text-cyan-200">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    const boldParts = part.split(/(\*\*[^*]+\*\*)/g);
+    return (
+      <React.Fragment key={`t-${ci}`}>
+        {boldParts.map((bp, bi) => {
+          if (bp.startsWith('**') && bp.endsWith('**') && bp.length >= 4) {
+            return (
+              <strong key={bi} className="text-white font-semibold">
+                <MathText text={bp.slice(2, -2)} />
+              </strong>
+            );
+          }
+          return <MathText key={bi} text={bp} />;
+        })}
+      </React.Fragment>
+    );
   });
 }
 
@@ -23,18 +45,34 @@ function SafeMarkdown({ text }) {
             </pre>
           );
         }
-        return block.split('\n').map((line, li) => {
-          if (!line.trim()) return <div key={`${idx}-${li}`} className="h-1" />;
-          const bullet = /^[-*]\s+(.*)$/.exec(line);
-          if (bullet) {
-            return (
-              <div key={`${idx}-${li}`} className="flex gap-1.5 pl-1">
-                <span className="text-violet-400 shrink-0">•</span>
-                <span>{renderInline(bullet[1])}</span>
-              </div>
-            );
+        // Split display math blocks ($$...$$) before line-by-line markdown parsing.
+        const mathChunks = block.split(/(\$\$[\s\S]+?\$\$)/g);
+        return mathChunks.map((chunk, mi) => {
+          if (chunk.startsWith('$$') && chunk.endsWith('$$') && chunk.length > 4) {
+            const expr = chunk.slice(2, -2).trim();
+            if (expr) {
+              return (
+                <div
+                  key={`${idx}-m-${mi}`}
+                  className="my-1.5 overflow-x-auto"
+                  dangerouslySetInnerHTML={{ __html: renderMathToHtml(expr, true) }}
+                />
+              );
+            }
           }
-          return <p key={`${idx}-${li}`}>{renderInline(line)}</p>;
+          return chunk.split('\n').map((line, li) => {
+            if (!line.trim()) return <div key={`${idx}-${mi}-${li}`} className="h-1" />;
+            const bullet = /^[-*]\s+(.*)$/.exec(line);
+            if (bullet) {
+              return (
+                <div key={`${idx}-${mi}-${li}`} className="flex gap-1.5 pl-1">
+                  <span className="text-violet-400 shrink-0">•</span>
+                  <span>{renderInline(bullet[1])}</span>
+                </div>
+              );
+            }
+            return <p key={`${idx}-${mi}-${li}`}>{renderInline(line)}</p>;
+          });
         });
       })}
     </div>

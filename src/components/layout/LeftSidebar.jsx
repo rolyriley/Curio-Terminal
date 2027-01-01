@@ -83,6 +83,12 @@ export function LeftSidebar() {
     reader.readAsText(file);
   };
 
+  const closeIfMobile = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      updateSettings({ ui: { sidebarOpen: false } });
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -91,12 +97,22 @@ export function LeftSidebar() {
         className="fixed inset-0 bg-black/60 z-30 lg:hidden"
         onClick={() => updateSettings({ ui: { sidebarOpen: false } })}
       />
-      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-full overflow-hidden">
+      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[82vw] max-w-72 lg:w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-full overflow-hidden">
         {/* Sync & Auth Card */}
         <div className="p-3 border-b border-slate-800/80 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="hud-label">Cloud Link</span>
-            <span className="text-[10px] font-mono text-slate-400">{syncStatus.label}</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-mono text-slate-400">{syncStatus.label}</span>
+              <button
+                type="button"
+                onClick={() => updateSettings({ ui: { sidebarOpen: false } })}
+                aria-label="Close sidebar"
+                className="btn !px-1.5 !py-0.5 !text-[10px] lg:hidden cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
           </div>
           <div className="p-2.5 rounded-xl bg-void/70 border border-slate-800/90 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -169,7 +185,7 @@ export function LeftSidebar() {
           <div className="space-y-1">
             <button
               type="button"
-              onClick={() => vaultActions.setVaultFilter({ vaultSector: 'All' })}
+              onClick={() => { vaultActions.setVaultFilter({ vaultSector: 'All' }); closeIfMobile(); }}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors cursor-pointer ${
                 vaultSector === 'All' ? 'chip-active' : 'border-transparent text-slate-300 hover:bg-white/5'
               }`}
@@ -185,7 +201,7 @@ export function LeftSidebar() {
                 <div key={sec.id} className="group flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => vaultActions.setVaultFilter({ vaultSector: sec.id })}
+                    onClick={() => { vaultActions.setVaultFilter({ vaultSector: sec.id }); closeIfMobile(); }}
                     className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer ${
                       active ? st.badge : 'border-transparent text-slate-300 hover:bg-white/5'
                     }`}
@@ -217,7 +233,7 @@ export function LeftSidebar() {
             <span className="hud-label">Curio Index ({visibleCurios.length})</span>
             <button
               type="button"
-              onClick={() => { vaultActions.cancelForgeEdit(); vaultActions.setCenterTab('forge'); }}
+              onClick={() => { vaultActions.cancelForgeEdit(); vaultActions.setCenterTab('forge'); closeIfMobile(); }}
               className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 cursor-pointer"
             >
               + Forge
@@ -239,7 +255,7 @@ export function LeftSidebar() {
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => vaultActions.setInspectCurioId(c.id)}
+                    onClick={() => { vaultActions.setInspectCurioId(c.id); closeIfMobile(); }}
                     className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-white/5 border border-transparent hover:border-violet-500/25 transition-colors cursor-pointer"
                   >
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />

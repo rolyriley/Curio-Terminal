@@ -64,8 +64,12 @@ function mergeSettings(raw) {
       autoConnect: Boolean(mqtt.autoConnect),
     },
     ui: {
-      sidebarOpen: ui.sidebarOpen !== false,
-      dockOpen: ui.dockOpen !== false,
+      sidebarOpen: typeof ui.sidebarOpen === 'boolean'
+        ? ui.sidebarOpen
+        : (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true),
+      dockOpen: typeof ui.dockOpen === 'boolean'
+        ? ui.dockOpen
+        : (typeof window !== 'undefined' ? window.innerWidth >= 1280 : true),
     },
   };
 }

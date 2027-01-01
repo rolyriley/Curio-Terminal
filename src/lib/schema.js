@@ -20,7 +20,7 @@ const LEGACY_CURIO_KEYS = [
   'title', 'sectorId', 'template', 'rarity', 'status', 'drillable', 'streak', 'pinned',
   'lore', 'examSpec', 'negativeTrap', 'tags', 'linkedIds', 'createdAt',
 ];
-const EXT_CURIO_KEYS = ['modelRef', 'updatedAt', 'origin', 'schemaVersion'];
+const EXT_CURIO_KEYS = ['modelRef', 'updatedAt', 'origin', 'schemaVersion', 'nextReviewAt', 'intervalDays', 'easeFactor'];
 const KNOWN_CURIO_KEYS = new Set(['id', ...LEGACY_CURIO_KEYS, ...EXT_CURIO_KEYS]);
 const MODEL_FORMATS = ['stl', 'glb', 'gltf'];
 
@@ -90,6 +90,9 @@ export function normalizeModelRef(raw) {
 
 export function normalizeCurio(raw, { strictId = false } = {}) {
   const c = isObj(raw) ? raw : {};
+  const rawNextReview = Number(c.nextReviewAt);
+  const rawInterval = Number(c.intervalDays);
+  const rawEase = Number(c.easeFactor);
   return {
     ...pickUnknown(c, KNOWN_CURIO_KEYS),
     id: strictId ? sanitizeId(c.id, 'curio') : str(c.id) || uid('curio'),
@@ -111,6 +114,10 @@ export function normalizeCurio(raw, { strictId = false } = {}) {
     modelRef: normalizeModelRef(c.modelRef),
     updatedAt: Number(c.updatedAt) || 0,
     origin: c.origin === 'herta' ? 'herta' : 'manual',
+    // ---- SM-2 Light spaced repetition extensions (all optional) ----
+    nextReviewAt: Number.isFinite(rawNextReview) && rawNextReview > 0 ? rawNextReview : null,
+    intervalDays: Number.isFinite(rawInterval) && rawInterval >= 0 ? Math.round(rawInterval * 100) / 100 : 0,
+    easeFactor: Number.isFinite(rawEase) && rawEase >= 1.3 ? Math.round(rawEase * 100) / 100 : 2.5,
   };
 }
 
@@ -139,6 +146,17 @@ export function toFirestoreCurio(c) {
   const ref = normalizeModelRef(c.modelRef);
   if (ref) body.modelRef = stripUndefined(ref);
   if (c.origin === 'herta') body.origin = 'herta';
+  const nextReviewAt = Number(c.nextReviewAt);
+  const intervalDays = Number(c.intervalDays);
+  const easeFactor = Number(c.easeFactor);
+  const hasSm2State = (Number.isFinite(nextReviewAt) && nextReviewAt > 0)
+    || (Number.isFinite(intervalDays) && intervalDays > 0)
+    || (Number.isFinite(easeFactor) && easeFactor >= 1.3 && Math.round(easeFactor * 100) / 100 !== 2.5);
+  if (hasSm2State) {
+    if (Number.isFinite(nextReviewAt) && nextReviewAt > 0) body.nextReviewAt = nextReviewAt;
+    if (Number.isFinite(intervalDays) && intervalDays >= 0) body.intervalDays = Math.round(intervalDays * 100) / 100;
+    if (Number.isFinite(easeFactor) && easeFactor >= 1.3) body.easeFactor = Math.round(easeFactor * 100) / 100;
+  }
   return stripUndefined(body);
 }
 

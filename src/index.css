@@ -124,3 +124,6 @@ body {
 .prose-herta p { margin: 0.25rem 0; }
 .prose-herta code { font-family: var(--font-mono); background: rgba(139, 92, 246, 0.15); padding: 0 0.25rem; border-radius: 0.25rem; }
 .prose-herta pre { background: #09090f; border: 1px solid rgba(139, 92, 246, 0.2); padding: 0.6rem; border-radius: 0.5rem; overflow-x: auto; }
+
+.katex-display { margin: 0.4rem 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+.katex { font-size: 1.02em; }
