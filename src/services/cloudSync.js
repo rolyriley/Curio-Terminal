@@ -165,6 +165,7 @@ export const CloudSync = {
       ...(clean.model ? { model: clean.model } : {}),
       ...(clean.toolCalls ? { toolCalls: clean.toolCalls } : {}),
       ...(clean.hadImage ? { hadImage: true } : {}),
+      ...(clean.imageCount ? { imageCount: clean.imageCount } : {}),
     };
     return setDoc(userChatMessageDoc(chatId, clean.id), body);
   }),

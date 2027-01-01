@@ -17,6 +17,8 @@ import {
   buildCanonicalHistory,
   toGeminiTools,
   toGeminiSteps,
+  toGeminiContents,
+  toGeminiFunctionDeclarations,
   buildOpenAiEndpoint,
   buildOpenAiHeaders,
   toOpenAiTools,
@@ -27,6 +29,7 @@ import {
   classifyLlmError,
   runHertaTurn,
 } from '../src/services/llmAdapter.js';
+import { parseGeminiCandidateParts } from '../src/services/herta/client.js';
 import { HERTA_INTERACTION_TOOLS } from '../src/services/herta/tools.js';
 import { toStorageMessage, normalizeChatMessage } from '../src/services/herta/chatModel.js';
 
@@ -473,4 +476,134 @@ test('provider helpers, message model persistence, and storage security invarian
   const storeSrc = readFileSync(new URL('../src/store/hertaStore.js', import.meta.url), 'utf8');
   const storeCode = storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   assert.equal(/localStorage|CloudSync/.test(storeCode), false);
+});
+
+test('Gemini thoughtSignature is captured, persisted without truncation, re-attached on functionCall parts, and rawGeminiParts stay intact across tool turns', async () => {
+  const longSig = `sig_${'A'.repeat(2600)}_end`;
+  const snakeSig = `snake_sig_${'B'.repeat(120)}`;
+
+  const parsed = parseGeminiCandidateParts([
+    { text: 'internal reasoning...', thought: true, thoughtSignature: longSig },
+    { text: 'Checking your Curio. ' },
+    { functionCall: { id: 'fc_1', name: 'save_user_memory', args: { fact: 'Prefers concise proofs', category: 'preferences' } }, thought_signature: snakeSig },
+  ]);
+
+  assert.equal(parsed.visibleText, 'Checking your Curio. ');
+  assert.equal(parsed.toolCalls.length, 1);
+  assert.equal(parsed.toolCalls[0].thoughtSignature, snakeSig);
+  assert.equal(parsed.rawParts[0].thought, true);
+  assert.equal(parsed.rawParts[0].thoughtSignature, longSig);
+  assert.equal(parsed.rawParts[2].thoughtSignature, snakeSig);
+  assert.equal('thought_signature' in parsed.rawParts[2], false);
+
+  // Storage preserves long thoughtSignature verbatim while stripping base64 images
+  const stored = toStorageMessage({
+    id: 'h_sig',
+    role: 'herta',
+    text: 'Saved.',
+    toolCalls: [{ id: 'fc_1', name: 'save_user_memory', status: 'done', args: { fact: 'X' }, thoughtSignature: longSig }],
+    createdAt: 123,
+  });
+  assert.equal(stored.toolCalls[0].thoughtSignature, longSig);
+  assert.equal(normalizeChatMessage(stored).toolCalls[0].thoughtSignature, longSig);
+
+  // Re-attaching signed canonical toolCalls puts thoughtSignature on the exact functionCall part
+  const signedContents = toGeminiContents([
+    { role: 'user', parts: [{ type: 'text', text: 'Remember this' }] },
+    {
+      role: 'assistant',
+      text: 'Okay.',
+      toolCalls: [{ id: 'fc_sig', name: 'save_user_memory', args: { fact: 'Y', category: 'general' }, thoughtSignature: longSig }],
+    },
+    {
+      role: 'tool',
+      toolCallId: 'fc_sig',
+      toolName: 'save_user_memory',
+      result: { ok: true },
+      isError: false,
+    },
+  ]);
+  assert.equal(signedContents[1].role, 'model');
+  const fcPart = signedContents[1].parts.find((p) => p.functionCall);
+  assert.ok(fcPart);
+  assert.equal(fcPart.functionCall.name, 'save_user_memory');
+  assert.equal(fcPart.thoughtSignature, longSig);
+  assert.equal(signedContents[2].role, 'user');
+  assert.equal(signedContents[2].parts[0].functionResponse.name, 'save_user_memory');
+
+  // Active rawGeminiParts survive verbatim during runHertaTurn multi-round Gemini loop
+  let round1Contents = null;
+  const startedTools = [];
+  await runHertaTurn({
+    settings: {
+      geminiApiKey: 'g-key',
+      geminiModel: 'gemini-3.6-flash',
+      failover: { enabled: true, allowPaid: false, chain: ['gemini-3.6-flash'] },
+    },
+    primaryModel: 'gemini-3.6-flash',
+    newTurnInput: [{ type: 'text', text: 'Inspect' }],
+    onToolStart: (tc) => startedTools.push(tc),
+    executeTool: async () => ({ response: { ok: true, id: 'c1' } }),
+    providerRunners: {
+      gemini: async ({ round, messages }) => {
+        if (round === 0) {
+          return {
+            text: '',
+            toolCalls: parsed.toolCalls,
+            rawGeminiParts: parsed.rawParts,
+            interactionId: null,
+          };
+        }
+        round1Contents = toGeminiContents(messages);
+        return { text: 'Done.', toolCalls: [], rawGeminiParts: [{ text: 'Done.' }], interactionId: null };
+      },
+    },
+  });
+  assert.equal(startedTools[0].thoughtSignature, snakeSig);
+  const modelTurn = round1Contents.find((c) => c.role === 'model');
+  assert.equal(modelTurn.parts[0].thought, true);
+  assert.equal(modelTurn.parts[0].thoughtSignature, longSig);
+  assert.equal(modelTurn.parts[2].thoughtSignature, snakeSig);
+
+  // toGeminiFunctionDeclarations clones parameters so original HERTA_INTERACTION_TOOLS are untouched
+  const decls = toGeminiFunctionDeclarations(HERTA_INTERACTION_TOOLS);
+  decls[0].functionDeclarations[0].parameters.properties.__mutated = true;
+  assert.equal('__mutated' in HERTA_INTERACTION_TOOLS[0].parameters.properties, false);
+});
+
+test('unsigned legacy and cross-provider tool calls flatten cleanly without bare functionCall or functionResponse parts', () => {
+  const contents = toGeminiContents([
+    { role: 'user', parts: [{ type: 'text', text: 'Save my preference' }] },
+    {
+      role: 'assistant',
+      text: 'Saving now.',
+      toolCalls: [{ id: 'oai_call_1', name: 'save_user_memory', args: { fact: 'IGCSE 0625', category: 'academics' } }],
+    },
+    {
+      role: 'tool',
+      toolCallId: 'oai_call_1',
+      toolName: 'save_user_memory',
+      result: { ok: true, action: 'added' },
+      isError: false,
+      attachment: { mimeType: 'image/png', data: SAMPLE_IMAGE_B64 },
+    },
+  ]);
+
+  const allParts = contents.flatMap((c) => c.parts);
+  assert.equal(allParts.some((p) => Boolean(p.functionCall)), false);
+  assert.equal(allParts.some((p) => Boolean(p.functionResponse)), false);
+  assert.ok(allParts.some((p) => typeof p.text === 'string' && p.text.includes('[Executed save_user_memory: OK')));
+  assert.ok(allParts.some((p) => p.inlineData?.data === SAMPLE_IMAGE_B64));
+
+  // Persisted history with unsigned legacy toolCalls also flattens without functionCall parts
+  const history = buildCanonicalHistory(
+    [
+      { id: 'u1', role: 'user', text: 'Test' },
+      { id: 'h1', role: 'herta', text: 'Checked.', toolCalls: [{ id: 'old_1', name: 'read_curio', status: 'done' }] },
+    ],
+    [{ type: 'text', text: 'Follow up?' }],
+  );
+  const histContents = toGeminiContents(history);
+  assert.equal(histContents.flatMap((c) => c.parts).some((p) => Boolean(p.functionCall)), false);
+  assert.match(histContents[1].parts[0].text, /\[Executed read_curio: OK\]/);
 });

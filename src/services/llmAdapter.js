@@ -51,28 +51,36 @@ function normalizeTurnParts(newTurnInput) {
 
 /**
  * Builds canonical internal message list from persisted prior messages and
- * the current multimodal turn input.
+ * the current multimodal turn input. Persisted completed tool calls are
+ * flattened into concise text notes so replay never emits dangling
+ * `functionCall` parts without matching `functionResponse` turns.
  */
 export function buildCanonicalHistory(priorMessages = [], newTurnInput = [], { maxTurns = 24 } = {}) {
   const usable = (Array.isArray(priorMessages) ? priorMessages : [])
     .filter((m) => m && !m.synthetic && !m.error)
     .filter((m) => {
       const txt = stripBase64ImagesForStorage(String(m.text || '')).trim();
-      return Boolean(txt || m.hadImage);
+      const hasTools = Array.isArray(m.toolCalls) && m.toolCalls.length > 0;
+      return Boolean(txt || m.hadImage || hasTools);
     })
     .slice(-Math.max(2, maxTurns));
 
   const messages = [];
   for (const m of usable) {
     const cleanText = stripBase64ImagesForStorage(String(m.text || '')).trim();
-    const contentText = m.hadImage && !cleanText.includes('[Image attached]')
+    const baseText = m.hadImage && !cleanText.includes('[Image attached]')
       ? (cleanText ? `[Image previously attached]\n${cleanText}` : '[Image previously attached]')
       : cleanText;
-    if (!contentText) continue;
     if (m.role === 'user') {
-      messages.push({ role: 'user', parts: [{ type: 'text', text: contentText }] });
+      if (!baseText) continue;
+      messages.push({ role: 'user', parts: [{ type: 'text', text: baseText }] });
     } else {
-      messages.push({ role: 'assistant', text: contentText, toolCalls: [] });
+      const tcNotes = (Array.isArray(m.toolCalls) ? m.toolCalls : [])
+        .map((tc) => `[Executed ${tc.name}: ${tc.status === 'error' ? 'ERROR' : 'OK'}]`)
+        .join('\n');
+      const fullText = [tcNotes, baseText].filter(Boolean).join('\n');
+      if (!fullText) continue;
+      messages.push({ role: 'assistant', text: fullText, toolCalls: [] });
     }
   }
 
@@ -84,7 +92,7 @@ export function buildCanonicalHistory(priorMessages = [], newTurnInput = [], { m
 }
 
 // ---------------------------------------------------------------------------
-// Gemini translation
+// Gemini translation (generateContent + thoughtSignature preservation)
 // ---------------------------------------------------------------------------
 
 export function toGeminiTools(tools = HERTA_INTERACTION_TOOLS) {
@@ -94,6 +102,186 @@ export function toGeminiTools(tools = HERTA_INTERACTION_TOOLS) {
     description: t.description || '',
     parameters: t.parameters || { type: 'object', properties: {} },
   }));
+}
+
+export function toGeminiFunctionDeclarations(tools = HERTA_INTERACTION_TOOLS) {
+  const list = Array.isArray(tools) ? tools : [];
+  if (list.length === 0) return [];
+  return [{
+    functionDeclarations: list.map((t) => ({
+      name: t.name,
+      description: t.description || '',
+      // Clone because @google/genai's tTool mutates parameters in place.
+      parameters: structuredClone(t.parameters || { type: 'object', properties: {} }),
+    })),
+  }];
+}
+
+function formatFlattenedToolSummary(tc, toolMsg) {
+  const name = tc?.name || toolMsg?.toolName || 'tool';
+  const resultVal = toolMsg?.result ?? tc?.response;
+  if (toolMsg?.isError || tc?.status === 'error' || (resultVal && typeof resultVal === 'object' && resultVal.ok === false)) {
+    const errText = (resultVal && typeof resultVal === 'object' && resultVal.error) ? `: ${resultVal.error}` : '';
+    return `[Executed ${name}: ERROR${errText}]`.slice(0, 400);
+  }
+  if (resultVal === undefined || resultVal === null) {
+    return `[Executed ${name}: OK]`;
+  }
+  const raw = typeof resultVal === 'string' ? resultVal : JSON.stringify(resultVal);
+  const clean = stripBase64ImagesForStorage(raw);
+  const snippet = clean.length > 320 ? `${clean.slice(0, 317)}...` : clean;
+  return `[Executed ${name}: OK — ${snippet}]`;
+}
+
+function getPartSignature(part) {
+  if (!part || typeof part !== 'object') return null;
+  if (typeof part.thoughtSignature === 'string' && part.thoughtSignature) return part.thoughtSignature;
+  if (typeof part.thought_signature === 'string' && part.thought_signature) return part.thought_signature;
+  return null;
+}
+
+/**
+ * Encodes canonical messages into Gemini `generateContent` `contents`.
+ * - Preserves raw `candidates[0].content.parts` (including `thought` and
+ *   `thoughtSignature`) verbatim during active Gemini tool loops.
+ * - Re-attaches `thoughtSignature` onto `functionCall` parts.
+ * - Flattens unsigned legacy or cross-provider (OpenAI/Claude) tool calls
+ *   into plain text summaries so Gemini thinking models never throw 400.
+ */
+export function toGeminiContents(messages = []) {
+  const list = Array.isArray(messages) ? messages : [];
+  const toolResultById = new Map();
+  for (const m of list) {
+    if (m?.role === 'tool' && m.toolCallId) {
+      toolResultById.set(m.toolCallId, m);
+    }
+  }
+
+  const contents = [];
+  const unsignedToolIds = new Set();
+  const pushContent = (role, parts) => {
+    if (!Array.isArray(parts) || parts.length === 0) return;
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts.push(...parts);
+    } else {
+      contents.push({ role, parts: [...parts] });
+    }
+  };
+
+  for (const msg of list) {
+    if (!msg) continue;
+
+    if (msg.role === 'user') {
+      const parts = [];
+      for (const p of Array.isArray(msg.parts) ? msg.parts : []) {
+        if (p?.type === 'text' && p.text) {
+          parts.push({ text: p.text });
+        } else if (p?.type === 'image' && p.data) {
+          parts.push({
+            inlineData: {
+              mimeType: p.mimeType || 'image/png',
+              data: p.data,
+            },
+          });
+        }
+      }
+      pushContent('user', parts);
+    } else if (msg.role === 'assistant') {
+      const toolCalls = Array.isArray(msg.toolCalls) ? msg.toolCalls : [];
+      const rawParts = Array.isArray(msg.rawGeminiParts) ? msg.rawGeminiParts : [];
+
+      if (rawParts.length > 0) {
+        const hasFuncCall = rawParts.some((p) => Boolean(p?.functionCall));
+        const hasAnySig = rawParts.some((p) => Boolean(getPartSignature(p)));
+        if (!hasFuncCall || hasAnySig) {
+          const cloned = rawParts.map((p) => {
+            const sig = getPartSignature(p);
+            const out = p.functionCall
+              ? { functionCall: { ...p.functionCall } }
+              : { ...p };
+            if (sig) {
+              out.thoughtSignature = sig;
+              delete out.thought_signature;
+            }
+            return out;
+          });
+          pushContent('model', cloned);
+          continue;
+        }
+      }
+
+      if (toolCalls.length === 0) {
+        if (msg.text) pushContent('model', [{ text: msg.text }]);
+        continue;
+      }
+
+      const firstSig = toolCalls[0]?.thoughtSignature || toolCalls[0]?.thought_signature || '';
+      const hasSignedCall = Boolean(firstSig);
+
+      if (hasSignedCall) {
+        const parts = [];
+        if (msg.text) parts.push({ text: msg.text });
+        for (const tc of toolCalls) {
+          const sig = tc.thoughtSignature || tc.thought_signature || '';
+          parts.push({
+            functionCall: {
+              name: tc.name,
+              args: tc.args && typeof tc.args === 'object' ? tc.args : {},
+              ...(tc.id ? { id: tc.id } : {}),
+            },
+            ...(sig ? { thoughtSignature: sig } : {}),
+          });
+        }
+        pushContent('model', parts);
+      } else {
+        // Unsigned legacy or cross-provider tool call -> flatten cleanly!
+        if (msg.text) pushContent('model', [{ text: msg.text }]);
+        const summaryLines = [];
+        for (const tc of toolCalls) {
+          if (tc?.id) unsignedToolIds.add(tc.id);
+          summaryLines.push(formatFlattenedToolSummary(tc, tc?.id ? toolResultById.get(tc.id) : null));
+        }
+        if (summaryLines.length > 0) {
+          pushContent('user', [{ text: summaryLines.join('\n') }]);
+        }
+      }
+    } else if (msg.role === 'tool') {
+      if (unsignedToolIds.has(msg.toolCallId)) {
+        // Already summarized above; preserve any tool-returned image attachment.
+        if (msg.attachment?.data) {
+          pushContent('user', [{
+            inlineData: {
+              mimeType: msg.attachment.mimeType || 'image/png',
+              data: msg.attachment.data,
+            },
+          }]);
+        }
+        continue;
+      }
+
+      const responseObj = msg.result && typeof msg.result === 'object' && !Array.isArray(msg.result)
+        ? msg.result
+        : { output: msg.result ?? null };
+      pushContent('user', [{
+        functionResponse: {
+          ...(msg.toolCallId ? { id: msg.toolCallId } : {}),
+          name: msg.toolName,
+          response: responseObj,
+          ...(msg.attachment?.data ? {
+            parts: [{
+              inlineData: {
+                mimeType: msg.attachment.mimeType || 'image/png',
+                data: msg.attachment.data,
+              },
+            }],
+          } : {}),
+        },
+      }]);
+    }
+  }
+
+  return contents;
 }
 
 export function toGeminiSteps(messages = []) {
@@ -120,6 +308,7 @@ export function toGeminiSteps(messages = []) {
           id: tc.id,
           name: tc.name,
           arguments: tc.args && typeof tc.args === 'object' ? tc.args : {},
+          ...(tc.thoughtSignature ? { thoughtSignature: tc.thoughtSignature } : {}),
         });
       }
     } else if (msg.role === 'tool') {
@@ -150,20 +339,16 @@ export function buildGeminiRequest({
   systemInstruction = '',
   messages = [],
   tools = HERTA_INTERACTION_TOOLS,
-  previousInteractionId = null,
-  roundInput = null,
-  stream = true,
 }) {
-  const input = previousInteractionId && roundInput
-    ? roundInput
-    : toGeminiSteps(messages);
+  const fnTools = toGeminiFunctionDeclarations(tools);
+  const config = {
+    ...(systemInstruction ? { systemInstruction } : {}),
+    ...(fnTools.length > 0 ? { tools: fnTools } : {}),
+  };
   return {
     model: model || DEFAULT_GEMINI_MODEL,
-    input,
-    ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-    ...(tools?.length ? { tools: toGeminiTools(tools) } : {}),
-    ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {}),
-    stream,
+    contents: toGeminiContents(messages),
+    config,
   };
 }
 
@@ -948,13 +1133,20 @@ export async function runHertaTurn({
       role: 'assistant',
       text: roundRes.text || '',
       toolCalls,
+      ...(currentProvider === 'gemini' && Array.isArray(roundRes.rawGeminiParts) && roundRes.rawGeminiParts.length > 0
+        ? { rawGeminiParts: roundRes.rawGeminiParts }
+        : {}),
     });
 
     if (toolCalls.length === 0 || signal?.aborted) break;
 
-    const nextGeminiResults = [];
     for (const fc of toolCalls) {
-      onToolStart?.({ id: fc.id, name: fc.name, args: fc.args || {} });
+      onToolStart?.({
+        id: fc.id,
+        name: fc.name,
+        args: fc.args || {},
+        ...(fc.thoughtSignature ? { thoughtSignature: fc.thoughtSignature } : {}),
+      });
       let result;
       try {
         result = await executeTool(fc, bridges);
@@ -977,31 +1169,9 @@ export async function runHertaTurn({
         isError,
         attachment: result.attachment || null,
       });
-
-      const resultText = JSON.stringify(result.response);
-      nextGeminiResults.push({
-        type: 'function_result',
-        call_id: fc.id,
-        name: fc.name,
-        is_error: isError,
-        result: result.attachment?.data
-          ? [
-            { type: 'text', text: resultText },
-            {
-              type: 'image',
-              data: result.attachment.data,
-              mime_type: result.attachment.mimeType || 'image/png',
-            },
-          ]
-          : resultText,
-      });
     }
 
-    if (currentProvider === 'gemini' && geminiPrevId) {
-      geminiRoundInput = nextGeminiResults;
-    } else {
-      geminiRoundInput = null;
-    }
+    geminiRoundInput = null;
   }
 
   return {

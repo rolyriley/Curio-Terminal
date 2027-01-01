@@ -107,13 +107,22 @@ function sanitizeJsonValue(val, depth = 0) {
 
 export function sanitizeToolCallsForStorage(toolCalls) {
   if (!Array.isArray(toolCalls) || toolCalls.length === 0) return [];
-  return toolCalls.slice(0, 20).map((tc) => ({
-    id: String(tc?.id || ''),
-    name: String(tc?.name || ''),
-    status: String(tc?.status || 'done'),
-    args: tc?.args ? sanitizeJsonValue(tc.args) : {},
-    ...(tc?.response !== undefined && tc?.response !== null ? { response: sanitizeJsonValue(tc.response) } : {}),
-  }));
+  return toolCalls.slice(0, 20).map((tc) => {
+    const rawSig = typeof tc?.thoughtSignature === 'string' && tc.thoughtSignature.trim()
+      ? tc.thoughtSignature.trim()
+      : (typeof tc?.thought_signature === 'string' && tc.thought_signature.trim()
+        ? tc.thought_signature.trim()
+        : '');
+    const safeSig = rawSig && !/^data:image\//i.test(rawSig) ? rawSig : '';
+    return {
+      id: String(tc?.id || ''),
+      name: String(tc?.name || ''),
+      status: String(tc?.status || 'done'),
+      args: tc?.args ? sanitizeJsonValue(tc.args) : {},
+      ...(safeSig ? { thoughtSignature: safeSig } : {}),
+      ...(tc?.response !== undefined && tc?.response !== null ? { response: sanitizeJsonValue(tc.response) } : {}),
+    };
+  });
 }
 
 export function toStorageMessage(msg) {
@@ -123,7 +132,8 @@ export function toStorageMessage(msg) {
     : m.imageUrl ? [m.imageUrl] : [];
   const rawText = String(m.text ?? '');
   const hadRawInlineImg = /data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawText);
-  const hadImage = Boolean(m.hadImage || imgs.length > 0 || hadRawInlineImg);
+  const imageCount = Math.max(imgs.length, Number(m.imageCount) || 0);
+  const hadImage = Boolean(m.hadImage || imageCount > 0 || hadRawInlineImg);
   const cleanText = stripBase64ImagesForStorage(rawText).trim();
   const text = cleanText || (hadImage ? '[Image attached]' : '');
   const role = m.role === 'user' ? 'user' : 'model';
@@ -141,6 +151,7 @@ export function toStorageMessage(msg) {
   }
   if (toolCalls.length > 0) out.toolCalls = toolCalls;
   if (hadImage) out.hadImage = true;
+  if (imageCount > 0) out.imageCount = imageCount;
   return out;
 }
 
@@ -151,7 +162,8 @@ export function normalizeChatMessage(raw, sessionImagesMap = null) {
   const sessionUrls = sessionImagesMap?.get?.(id) || [];
   const rawText = String(src.text ?? '');
   const cleanText = stripBase64ImagesForStorage(rawText);
-  const hadImage = Boolean(src.hadImage || sessionUrls.length > 0 || /data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawText));
+  const imageCount = Math.max(sessionUrls.length, Number(src.imageCount) || 0);
+  const hadImage = Boolean(src.hadImage || imageCount > 0 || /data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawText));
   const toolCalls = sanitizeToolCallsForStorage(src.toolCalls);
   const createdAt = toMillis(src.createdAt, 0);
   const model = typeof src.model === 'string' && src.model.trim() ? src.model.trim() : null;
@@ -162,6 +174,7 @@ export function normalizeChatMessage(raw, sessionImagesMap = null) {
     text: cleanText,
     toolCalls,
     hadImage,
+    ...(imageCount > 0 ? { imageCount } : {}),
     imageUrl: sessionUrls[0] || null,
     imageUrls: sessionUrls,
     streaming: false,
