@@ -4,7 +4,10 @@ import { mqttStore, mqttActions } from '../../store/mqttStore.js';
 import { settingsStore } from '../../services/settings.js';
 import { validateMqttUrl } from '../../services/mqttClient.js';
 import { vaultActions } from '../../store/vaultStore.js';
+import { HARDWARE_ESTOP_DISCLAIMER, SAFETY_PROFILES } from '../../lib/hardwareSafety.js';
 import { TelemetryCard } from './TelemetryCard.jsx';
+import { TelemetryReplayBar } from './TelemetryReplayBar.jsx';
+import { ProtocolContractPanel } from './ProtocolContractPanel.jsx';
 
 const STATUS_STYLE = {
   connected: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300',
@@ -13,6 +16,24 @@ const STATUS_STYLE = {
   error: 'bg-rose-500/15 border-rose-500/45 text-rose-200',
   disconnected: 'bg-slate-800 border-slate-700 text-slate-300',
 };
+
+function LatencySparkline({ values = [] }) {
+  if (!values || values.length < 2) {
+    return <div className="h-8 flex items-center text-[10px] font-mono text-slate-500">Awaiting heartbeat RTT samples…</div>;
+  }
+  const min = Math.min(...values);
+  const max = Math.max(...values, min + 1);
+  const w = 220;
+  const h = 32;
+  const pts = values
+    .map((v, i) => `${((i / Math.max(1, values.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - min) / (max - min)) * (h - 6)).toFixed(1)}`)
+    .join(' ');
+  return (
+    <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+      <polyline fill="none" stroke="#22d3ee" strokeWidth="1.6" points={pts} />
+    </svg>
+  );
+}
 
 export function TelemetryView() {
   const status = useStore(mqttStore, (s) => s.status);
@@ -23,6 +44,11 @@ export function TelemetryView() {
   const demoStreaming = useStore(mqttStore, (s) => s.demoStreaming);
   const isRecording = useStore(mqttStore, (s) => s.isRecording);
   const recordedCount = useStore(mqttStore, (s) => s.recordedCount);
+  const safetyProfile = useStore(mqttStore, (s) => s.safetyProfile);
+  const halted = useStore(mqttStore, (s) => s.halted);
+  const haltReason = useStore(mqttStore, (s) => s.haltReason);
+  const armed = useStore(mqttStore, (s) => s.armed);
+  const watchdog = useStore(mqttStore, (s) => s.watchdog);
   const mqttCfg = useStore(settingsStore, (s) => s.mqtt);
 
   const [newTopic, setNewTopic] = useState('');
@@ -34,6 +60,7 @@ export function TelemetryView() {
   const urlCheck = validateMqttUrl(mqttCfg.url);
   const cards = Object.values(telemetryByTopic).sort((a, b) => b.updatedAt - a.updatedAt);
   const isBrokerActive = status === 'connected' || status === 'connecting' || status === 'reconnecting';
+  const activeProfile = SAFETY_PROFILES[safetyProfile] || SAFETY_PROFILES.sim_only;
 
   const handlePropose = (e) => {
     e.preventDefault();
@@ -42,6 +69,71 @@ export function TelemetryView() {
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-4">
+      {/* Safety Disclaimer & Profiles + Emergency Kill Switch */}
+      <div className={`glass rounded-2xl p-3.5 border space-y-3 ${halted || watchdog.locked ? 'border-rose-500/70 bg-rose-950/25' : 'border-amber-500/35'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+          <span className="text-amber-200 font-bold">⚠ {HARDWARE_ESTOP_DISCLAIMER}</span>
+          <span className="text-slate-400">Global kill switch: <code>Shift+Esc</code>{armed ? ' • Esc (armed)' : ''}</span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="hud-label mr-1">Profile</span>
+            {Object.values(SAFETY_PROFILES).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => mqttActions.setSafetyProfile(p.id)}
+                title={p.description}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${
+                  safetyProfile === p.id ? 'chip-active' : 'bg-void border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => mqttActions.setArmed(!armed)}
+              className={`btn !py-1 !text-[10px] cursor-pointer ${
+                armed
+                  ? '!border-amber-400 !bg-amber-500/25 !text-amber-100 font-bold'
+                  : ''
+              }`}
+            >
+              {armed ? '◉ ARMED (Esc=HALT)' : '◌ Arm Motion'}
+            </button>
+
+            {halted && (
+              <button
+                type="button"
+                onClick={() => mqttActions.resetHaltLatch()}
+                className="btn !py-1 !text-[10px] !border-cyan-400/50 !text-cyan-200 cursor-pointer"
+              >
+                Reset HALT Latch
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => mqttActions.triggerEmergencyHalt('Telemetry EMERGENCY HALT button')}
+              title={HARDWARE_ESTOP_DISCLAIMER}
+              className="btn !py-1.5 !px-3 !text-[11px] font-extrabold !bg-rose-600 hover:!bg-rose-500 !border-rose-400 !text-white cursor-pointer"
+            >
+              ■ EMERGENCY HALT
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+          <span>Active cap: {activeProfile.description}</span>
+          {halted && <span className="text-rose-300 font-bold">LATCHED: {haltReason || 'Emergency HALT'}</span>}
+        </div>
+      </div>
+
       {/* Connection Bar */}
       <div className="glass rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -133,6 +225,70 @@ export function TelemetryView() {
         </div>
       </div>
 
+      {/* Heartbeat Watchdog & Latency Sparkline */}
+      <div className={`glass rounded-2xl p-4 space-y-2.5 border ${watchdog.locked ? 'border-rose-500/60 bg-rose-950/20' : 'border-slate-800'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="hud-label">Heartbeat Watchdog</span>
+            {watchdog.locked ? (
+              <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/60 text-[10px] font-mono font-bold text-rose-200">
+                LOCKED (WATCHDOG TRIPPED)
+              </span>
+            ) : (
+              <span className={`px-2 py-0.5 rounded border text-[10px] font-mono ${watchdog.enabled ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-void border-slate-800 text-slate-400'}`}>
+                {watchdog.enabled ? `ACTIVE • missed ${watchdog.missedCount}/2` : 'OFF'}
+              </span>
+            )}
+            {watchdog.lastRttMs !== null && (
+              <span className="text-xs font-mono text-cyan-300 font-bold">{watchdog.lastRttMs} ms RTT</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+            <label className="flex items-center gap-1 text-slate-400">
+              <span>Interval (ms)</span>
+              <input
+                type="number"
+                min={500}
+                max={30000}
+                step={250}
+                value={watchdog.intervalMs}
+                onChange={(e) => mqttActions.setWatchdogInterval(e.target.value)}
+                className="input-hud !w-20 !py-0.5 !px-1.5 !text-[10px] font-mono"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => (watchdog.enabled ? mqttActions.stopWatchdog() : mqttActions.startWatchdog())}
+              className={`btn !py-1 !text-[10px] cursor-pointer ${watchdog.enabled ? 'chip-active' : ''}`}
+            >
+              {watchdog.enabled ? 'Disable' : 'Enable'}
+            </button>
+            <button
+              type="button"
+              onClick={() => mqttActions.simulateHeartbeatAck(12 + Math.round(Math.random() * 24))}
+              className="btn !py-1 !text-[10px] cursor-pointer"
+              title="Record a simulated heartbeat pong ACK for local testing"
+            >
+              Test ACK
+            </button>
+            {watchdog.locked && (
+              <button
+                type="button"
+                onClick={() => mqttActions.rearmWatchdog()}
+                disabled={!watchdog.recovered}
+                className="btn btn-gold !py-1 !text-[10px] cursor-pointer disabled:opacity-40"
+              >
+                Manual Re-Arm
+              </button>
+            )}
+          </div>
+        </div>
+        <LatencySparkline values={watchdog.rttHistory} />
+      </div>
+
+      {/* Black-Box Replay Scrubber */}
+      <TelemetryReplayBar />
+
       {/* Live Telemetry Cards */}
       {cards.length === 0 ? (
         <div className="glass hud-corners rounded-2xl p-8 text-center space-y-3">
@@ -157,6 +313,9 @@ export function TelemetryView() {
           {cards.map((entry) => <TelemetryCard key={entry.topic} entry={entry} />)}
         </div>
       )}
+
+      {/* ESP32 <-> Web Protocol Contract Generator */}
+      <ProtocolContractPanel />
 
       {/* Bottom Split: Command Proposer + Audit/Stream */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -210,7 +369,7 @@ export function TelemetryView() {
                     </span>
                   </div>
                   <div className="text-slate-300 truncate">{h.payload}</div>
-                  <div className="text-slate-500">{h.source.toUpperCase()} • {new Date(h.ts).toLocaleTimeString()}</div>
+                  <div className="text-slate-500">{String(h.source || 'SYS').toUpperCase()} • {new Date(h.ts).toLocaleTimeString()}</div>
                 </div>
               ))
             ) : (

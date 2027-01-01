@@ -1,6 +1,7 @@
 import React from 'react';
 import { useStore } from '../../store/createStore.js';
 import { mqttStore, mqttActions } from '../../store/mqttStore.js';
+import { HARDWARE_ESTOP_DISCLAIMER, getSafetyProfile } from '../../lib/hardwareSafety.js';
 
 function formatPayload(raw) {
   try {
@@ -13,9 +14,11 @@ function formatPayload(raw) {
 export function SafetyGateModal() {
   const pending = useStore(mqttStore, (s) => s.pendingPublish);
   const status = useStore(mqttStore, (s) => s.status);
+  const safetyProfile = useStore(mqttStore, (s) => s.safetyProfile);
 
   if (!pending) return null;
   const connected = status === 'connected';
+  const profile = getSafetyProfile(safetyProfile);
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
@@ -36,9 +39,12 @@ export function SafetyGateModal() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2 text-[10px] font-mono">
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
           <span className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/45 text-violet-200">
             {pending.source === 'herta' ? 'SOURCE: THE HERTA PROPOSAL' : 'SOURCE: OPERATOR MANUAL PROPOSAL'}
+          </span>
+          <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/40 text-cyan-200">
+            PROFILE: {profile.label.toUpperCase()}
           </span>
           <span className="text-slate-400">Auto-execution is permanently disabled.</span>
         </div>
@@ -85,6 +91,9 @@ export function SafetyGateModal() {
             [ CONFIRM &amp; TRANSMIT ]
           </button>
         </div>
+        <p className="text-[10px] font-mono text-amber-200/80 text-center">
+          {HARDWARE_ESTOP_DISCLAIMER}
+        </p>
       </div>
     </div>
   );

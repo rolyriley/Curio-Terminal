@@ -22,6 +22,7 @@ import { PanicSheetModal } from './components/modals/PanicSheetModal.jsx';
 import { ConceptDiffModal } from './components/modals/ConceptDiffModal.jsx';
 import { PackExportModal } from './components/modals/PackExportModal.jsx';
 import { PackImportModal } from './components/modals/PackImportModal.jsx';
+import { PartsBinModal } from './components/modals/PartsBinModal.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
@@ -31,6 +32,7 @@ import { mqttStore, mqttActions } from './store/mqttStore.js';
 import { memoryActions } from './store/memoryStore.js';
 import { inboxActions } from './store/inboxStore.js';
 import { diffActions } from './store/diffStore.js';
+import { inventoryActions } from './store/inventoryStore.js';
 import { hertaActions } from './store/hertaStore.js';
 
 export default function App() {
@@ -41,6 +43,7 @@ export default function App() {
     memoryActions.boot();
     inboxActions.boot();
     diffActions.boot();
+    inventoryActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -61,8 +64,23 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape') {
+        if (e.shiftKey) {
+          e.preventDefault();
+          mqttActions.triggerEmergencyHalt('Shift+Esc global kill switch');
+          return;
+        }
         if (mqttStore.getState().pendingPublish) {
           mqttActions.abortPendingPublish();
+          return;
+        }
+        const el = document.activeElement;
+        const tag = el?.tagName;
+        const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el?.isContentEditable);
+        const vs = vaultStore.getState();
+        const anyOverlayOpen = Boolean(vs.modal || vs.inspectCurioId || vs.scratchpadOpen || vs.confirmDialog);
+        if (mqttStore.getState().armed && !anyOverlayOpen && !inInput) {
+          e.preventDefault();
+          mqttActions.triggerEmergencyHalt('Esc armed kill switch');
           return;
         }
         vaultActions.setInspectCurioId(null);
@@ -114,6 +132,7 @@ export default function App() {
         <ConceptDiffModal />
         <PackExportModal />
         <PackImportModal />
+        <PartsBinModal />
         <ExamPaceStrip />
         <ToastStack />
       </div>

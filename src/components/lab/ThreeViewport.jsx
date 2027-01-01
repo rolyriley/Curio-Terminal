@@ -30,14 +30,112 @@ function clearGroup(group) {
   }
 }
 
+function applyMaterialOverride(rootGroup, mat) {
+  if (!rootGroup) return;
+  rootGroup.traverse((child) => {
+    if (child.isMesh) child.material = mat;
+  });
+}
+
+function buildArmRig() {
+  const root = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.35 });
+  const linkMat = new THREE.MeshStandardMaterial({ color: 0x0e7490, metalness: 0.4, roughness: 0.35, emissive: 0x083344, emissiveIntensity: 0.45 });
+  const jointMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, metalness: 0.3, roughness: 0.3, emissive: 0x4c1d95, emissiveIntensity: 0.6 });
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(18, 22, 10, 24), baseMat);
+  base.position.y = 5;
+  root.add(base);
+
+  const j1 = new THREE.Group();
+  j1.position.set(0, 10, 0);
+  const turret = new THREE.Mesh(new THREE.CylinderGeometry(10, 14, 16, 20), linkMat);
+  turret.position.y = 8;
+  j1.add(turret);
+  root.add(j1);
+
+  const j2 = new THREE.Group();
+  j2.position.set(0, 16, 0);
+  const j2Hub = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 18, 16), jointMat);
+  j2Hub.rotation.x = Math.PI / 2;
+  j2.add(j2Hub);
+  const upperArm = new THREE.Mesh(new THREE.BoxGeometry(8, 36, 8), linkMat);
+  upperArm.position.y = 18;
+  j2.add(upperArm);
+  j1.add(j2);
+
+  const j3 = new THREE.Group();
+  j3.position.set(0, 36, 0);
+  const j3Hub = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 16, 16), jointMat);
+  j3Hub.rotation.x = Math.PI / 2;
+  j3.add(j3Hub);
+  const forearm = new THREE.Mesh(new THREE.BoxGeometry(6, 28, 6), linkMat);
+  forearm.position.y = 14;
+  j3.add(forearm);
+  j2.add(j3);
+
+  const j4 = new THREE.Group();
+  j4.position.set(0, 28, 0);
+  const wristRoll = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 10, 16), linkMat);
+  wristRoll.position.y = 5;
+  j4.add(wristRoll);
+  j3.add(j4);
+
+  const j5 = new THREE.Group();
+  j5.position.set(0, 10, 0);
+  const j5Hub = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 12, 16), jointMat);
+  j5Hub.rotation.x = Math.PI / 2;
+  j5.add(j5Hub);
+  const flangeLink = new THREE.Mesh(new THREE.BoxGeometry(5, 10, 5), linkMat);
+  flangeLink.position.y = 5;
+  j5.add(flangeLink);
+  j4.add(j5);
+
+  const j6 = new THREE.Group();
+  j6.position.set(0, 10, 0);
+  const flange = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 4, 16), tipMat);
+  flange.position.y = 2;
+  j6.add(flange);
+  const fingerL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 8, 2), baseMat);
+  fingerL.position.set(-3, 7, 0);
+  const fingerR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 8, 2), baseMat);
+  fingerR.position.set(3, 7, 0);
+  j6.add(fingerL, fingerR);
+  j5.add(j6);
+
+  return { group: root, joints: { j1, j2, j3, j4, j5, j6 } };
+}
+
+function findNamedJointNodes(rootGroup) {
+  const map = {};
+  if (!rootGroup) return map;
+  rootGroup.traverse((child) => {
+    const m = String(child.name || '').trim().match(/^(?:j|joint)[_-]?([1-6])$/i);
+    if (m) map[`j${m[1]}`] = child;
+  });
+  return map;
+}
+
+const DEG2RAD = Math.PI / 180;
+
 export function ThreeViewport({
-  model,
-  buffer,
-  loadSeq,
-  renderMode,
-  autoRotate,
-  gridVisible,
-  resetCameraTick,
+  model = null,
+  buffer = null,
+  loadSeq = 0,
+  compareModel = null,
+  compareBuffer = null,
+  compareLoadSeq = 0,
+  rev1Visible = true,
+  rev2Visible = true,
+  rev1Opacity = 0.35,
+  rev2Opacity = 0.92,
+  replayJoints = null,
+  readOnly = false,
+  renderMode = 'hologram',
+  autoRotate = true,
+  gridVisible = true,
+  resetCameraTick = 0,
   clipEnabled = false,
   clipAxis = 'y',
   clipPercent = 50,
@@ -63,6 +161,8 @@ export function ThreeViewport({
   modelNameRef.current = model?.name || '';
   const modelMetaRef = useRef(model?.meta || null);
   modelMetaRef.current = model?.meta || null;
+  const compareActiveRef = useRef(Boolean(compareBuffer));
+  compareActiveRef.current = Boolean(compareBuffer);
 
   const syncClipPlane = (st) => {
     if (!st) return;
@@ -80,6 +180,12 @@ export function ThreeViewport({
       enabled,
       plane: st.clipPlane,
     });
+    if (st.compareGroup) {
+      applyClippingToGroup(st.compareGroup, st.sharedMats, st.originalSides, {
+        enabled,
+        plane: st.clipPlane,
+      });
+    }
 
     if (enabled && bounds) {
       const size = new THREE.Vector3();
@@ -116,7 +222,7 @@ export function ThreeViewport({
         st.clipVisual.position.set(center.x, center.y, cutCoord);
       }
       st.clipVisual.visible = true;
-      labActions.setClipCoordMm(cutCoord);
+      if (!readOnly) labActions.setClipCoordMm(cutCoord);
     } else {
       st.clipVisual.visible = false;
     }
@@ -218,6 +324,19 @@ export function ThreeViewport({
       hologram: createHologramMaterial(),
       solid: createSolidMaterial(),
       wireframe: createWireframeMaterial(),
+      rev1Diff: new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        wireframe: true,
+        transparent: true,
+        opacity: rev1Opacity,
+      }),
+      rev2Diff: new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        metalness: 0.2,
+        roughness: 0.4,
+        transparent: rev2Opacity < 0.99,
+        opacity: rev2Opacity,
+      }),
     };
     const sharedSet = new Set(Object.values(sharedMats));
     const originalMats = new Map();
@@ -243,7 +362,13 @@ export function ThreeViewport({
 
     const st = {
       renderer, scene, camera, controls, grid, sharedMats, sharedSet,
-      originalMats, originalSides, rootGroup: null, modelBounds: null,
+      originalMats, originalSides,
+      rootGroup: null,
+      compareGroup: null,
+      primaryOffset: null,
+      armRigGroup: null,
+      armJoints: null,
+      modelBounds: null,
       clipPlane, clipVisual, envelopeGroup, measureGroup, measurePoints: [],
       fitCamera,
     };
@@ -267,7 +392,7 @@ export function ThreeViewport({
     const pointerDown = { x: 0, y: 0, active: false };
 
     const onPointerDown = (e) => {
-      if (e.button !== 0 || !measureModeRef.current) {
+      if (e.button !== 0 || !measureModeRef.current || readOnly) {
         pointerDown.active = false;
         return;
       }
@@ -277,7 +402,7 @@ export function ThreeViewport({
     };
 
     const onPointerUp = (e) => {
-      if (!pointerDown.active || !measureModeRef.current || !st.rootGroup) return;
+      if (!pointerDown.active || !measureModeRef.current || !st.rootGroup || readOnly) return;
       pointerDown.active = false;
       if (Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) >= 5) return;
 
@@ -321,122 +446,130 @@ export function ThreeViewport({
     };
     animate();
 
-    labActions.registerCapture(() => {
-      renderer.render(scene, camera);
-      return renderer.domElement.toDataURL('image/png');
-    });
-
-    labActions.registerTriViewCapture(() => {
-      const bounds = st.modelBounds || (st.rootGroup ? new THREE.Box3().setFromObject(st.rootGroup) : null);
-      const size = new THREE.Vector3(40, 40, 40);
-      const center = new THREE.Vector3(0, 20, 0);
-      if (bounds) {
-        bounds.getSize(size);
-        bounds.getCenter(center);
-      }
-      const maxDim = Math.max(size.x, size.y, size.z, 1);
-      const dist = maxDim * 1.95;
-
-      const panel = 400;
-      const headerH = 36;
-      const composite = document.createElement('canvas');
-      composite.width = panel * 3;
-      composite.height = panel + headerH;
-      const ctx = composite.getContext('2d');
-      if (!ctx) return null;
-
-      ctx.fillStyle = '#09090f';
-      ctx.fillRect(0, 0, composite.width, composite.height);
-
-      const savedPos = camera.position.clone();
-      const savedQuat = camera.quaternion.clone();
-      const savedUp = camera.up.clone();
-      const savedAspect = camera.aspect;
-      const savedTarget = controls.target.clone();
-      const savedAutoRotate = controls.autoRotate;
-      const origW = Math.max(1, host.clientWidth);
-      const origH = Math.max(1, host.clientHeight);
-
-      const poses = [
-        { label: 'ISOMETRIC', pos: new THREE.Vector3(center.x + dist * 0.78, center.y + dist * 0.58, center.z + dist * 0.85), up: new THREE.Vector3(0, 1, 0) },
-        { label: 'TOP VIEW', pos: new THREE.Vector3(center.x, center.y + dist * 1.25, center.z + 0.001), up: new THREE.Vector3(0, 0, -1) },
-        { label: 'SIDE VIEW', pos: new THREE.Vector3(center.x + dist * 1.25, center.y, center.z), up: new THREE.Vector3(0, 1, 0) },
-      ];
-
-      try {
-        controls.autoRotate = false;
-        renderer.setSize(panel, panel, false);
-        camera.aspect = 1;
-        camera.updateProjectionMatrix();
-
-        poses.forEach((p, idx) => {
-          camera.up.copy(p.up);
-          camera.position.copy(p.pos);
-          controls.target.copy(center);
-          camera.lookAt(center);
-          camera.updateMatrixWorld(true);
-          renderer.render(scene, camera);
-
-          const xOff = idx * panel;
-          ctx.drawImage(renderer.domElement, xOff, headerH, panel, panel);
-
-          ctx.fillStyle = 'rgba(14, 14, 24, 0.96)';
-          ctx.fillRect(xOff, 0, panel, headerH);
-          ctx.fillStyle = '#22d3ee';
-          ctx.font = 'bold 13px "JetBrains Mono", monospace';
-          ctx.fillText(p.label, xOff + 14, 23);
-
-          if (idx > 0) {
-            ctx.strokeStyle = 'rgba(139, 92, 246, 0.45)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(xOff, 0);
-            ctx.lineTo(xOff, composite.height);
-            ctx.stroke();
-          }
-        });
-
-        const m = modelMetaRef.current;
-        const footer = m?.dimensions
-          ? `${modelNameRef.current || 'Model'}  |  ${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm`
-          : modelNameRef.current || 'Tri-View Capture';
-        ctx.fillStyle = 'rgba(9, 9, 15, 0.78)';
-        ctx.fillRect(0, composite.height - 24, composite.width, 24);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '11px "JetBrains Mono", monospace';
-        ctx.fillText(footer, 14, composite.height - 8);
-      } finally {
-        camera.position.copy(savedPos);
-        camera.quaternion.copy(savedQuat);
-        camera.up.copy(savedUp);
-        camera.aspect = savedAspect;
-        camera.updateProjectionMatrix();
-        controls.target.copy(savedTarget);
-        controls.autoRotate = savedAutoRotate;
-        controls.update();
-        renderer.setSize(origW, origH, false);
-        renderer.domElement.style.width = '100%';
-        renderer.domElement.style.height = '100%';
+    if (!readOnly) {
+      labActions.registerCapture(() => {
         renderer.render(scene, camera);
-      }
+        return renderer.domElement.toDataURL('image/png');
+      });
 
-      return composite.toDataURL('image/png');
-    });
+      labActions.registerTriViewCapture(() => {
+        const bounds = st.modelBounds || (st.rootGroup ? new THREE.Box3().setFromObject(st.rootGroup) : null);
+        const size = new THREE.Vector3(40, 40, 40);
+        const center = new THREE.Vector3(0, 20, 0);
+        if (bounds) {
+          bounds.getSize(size);
+          bounds.getCenter(center);
+        }
+        const maxDim = Math.max(size.x, size.y, size.z, 1);
+        const dist = maxDim * 1.95;
+
+        const panel = 400;
+        const headerH = 36;
+        const composite = document.createElement('canvas');
+        composite.width = panel * 3;
+        composite.height = panel + headerH;
+        const ctx = composite.getContext('2d');
+        if (!ctx) return null;
+
+        ctx.fillStyle = '#09090f';
+        ctx.fillRect(0, 0, composite.width, composite.height);
+
+        const savedPos = camera.position.clone();
+        const savedQuat = camera.quaternion.clone();
+        const savedUp = camera.up.clone();
+        const savedAspect = camera.aspect;
+        const savedTarget = controls.target.clone();
+        const savedAutoRotate = controls.autoRotate;
+        const origW = Math.max(1, host.clientWidth);
+        const origH = Math.max(1, host.clientHeight);
+
+        const poses = [
+          { label: 'ISOMETRIC', pos: new THREE.Vector3(center.x + dist * 0.78, center.y + dist * 0.58, center.z + dist * 0.85), up: new THREE.Vector3(0, 1, 0) },
+          { label: 'TOP VIEW', pos: new THREE.Vector3(center.x, center.y + dist * 1.25, center.z + 0.001), up: new THREE.Vector3(0, 0, -1) },
+          { label: 'SIDE VIEW', pos: new THREE.Vector3(center.x + dist * 1.25, center.y, center.z), up: new THREE.Vector3(0, 1, 0) },
+        ];
+
+        try {
+          controls.autoRotate = false;
+          renderer.setSize(panel, panel, false);
+          camera.aspect = 1;
+          camera.updateProjectionMatrix();
+
+          poses.forEach((p, idx) => {
+            camera.up.copy(p.up);
+            camera.position.copy(p.pos);
+            controls.target.copy(center);
+            camera.lookAt(center);
+            camera.updateMatrixWorld(true);
+            renderer.render(scene, camera);
+
+            const xOff = idx * panel;
+            ctx.drawImage(renderer.domElement, xOff, headerH, panel, panel);
+
+            ctx.fillStyle = 'rgba(14, 14, 24, 0.96)';
+            ctx.fillRect(xOff, 0, panel, headerH);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = 'bold 13px "JetBrains Mono", monospace';
+            ctx.fillText(p.label, xOff + 14, 23);
+
+            if (idx > 0) {
+              ctx.strokeStyle = 'rgba(139, 92, 246, 0.45)';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(xOff, 0);
+              ctx.lineTo(xOff, composite.height);
+              ctx.stroke();
+            }
+          });
+
+          const m = modelMetaRef.current;
+          const footer = m?.dimensions
+            ? `${modelNameRef.current || 'Model'}  |  ${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm`
+            : modelNameRef.current || 'Tri-View Capture';
+          ctx.fillStyle = 'rgba(9, 9, 15, 0.78)';
+          ctx.fillRect(0, composite.height - 24, composite.width, 24);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '11px "JetBrains Mono", monospace';
+          ctx.fillText(footer, 14, composite.height - 8);
+        } finally {
+          camera.position.copy(savedPos);
+          camera.quaternion.copy(savedQuat);
+          camera.up.copy(savedUp);
+          camera.aspect = savedAspect;
+          camera.updateProjectionMatrix();
+          controls.target.copy(savedTarget);
+          controls.autoRotate = savedAutoRotate;
+          controls.update();
+          renderer.setSize(origW, origH, false);
+          renderer.domElement.style.width = '100%';
+          renderer.domElement.style.height = '100%';
+          renderer.render(scene, camera);
+        }
+
+        return composite.toDataURL('image/png');
+      });
+    }
 
     return () => {
-      labActions.registerCapture(null);
-      labActions.registerTriViewCapture(null);
+      if (!readOnly) {
+        labActions.registerCapture(null);
+        labActions.registerTriViewCapture(null);
+      }
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       cancelAnimationFrame(raf);
       ro.disconnect();
       if (st.rootGroup) disposeObjectTree(st.rootGroup, sharedSet);
+      if (st.compareGroup) disposeObjectTree(st.compareGroup, sharedSet);
+      if (st.armRigGroup) disposeObjectTree(st.armRigGroup, sharedSet);
       clearGroup(clipVisual);
       clearGroup(envelopeGroup);
       clearGroup(measureGroup);
       sharedMats.hologram.dispose();
       sharedMats.solid.dispose();
       sharedMats.wireframe.dispose();
+      sharedMats.rev1Diff.dispose();
+      sharedMats.rev2Diff.dispose();
       grid.geometry.dispose();
       grid.material.dispose();
       controls.dispose();
@@ -447,10 +580,10 @@ export function ThreeViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load model buffer whenever active model/buffer/loadSeq changes
+  // Load primary Rev 1 model buffer whenever active model/buffer/loadSeq changes
   useEffect(() => {
     const st = stateRef.current;
-    if (!st || !model || !buffer) return undefined;
+    if (!st) return undefined;
 
     let cancelled = false;
     const clearCurrent = () => {
@@ -459,11 +592,17 @@ export function ThreeViewport({
         disposeObjectTree(st.rootGroup, st.sharedSet);
         st.rootGroup = null;
         st.modelBounds = null;
+        st.primaryOffset = null;
         st.originalMats.clear();
       }
       st.measurePoints = [];
       clearGroup(st.measureGroup);
     };
+
+    if (!model || !buffer) {
+      clearCurrent();
+      return undefined;
+    }
     clearCurrent();
 
     const mountGroup = (rawObj) => {
@@ -477,9 +616,9 @@ export function ThreeViewport({
       const box = new THREE.Box3().setFromObject(rawObj);
       const center = new THREE.Vector3();
       box.getCenter(center);
-      rawObj.position.x -= center.x;
-      rawObj.position.z -= center.z;
-      rawObj.position.y -= box.min.y;
+      const offset = new THREE.Vector3(center.x, box.min.y, center.z);
+      st.primaryOffset = offset;
+      rawObj.position.sub(offset);
 
       const wrapper = new THREE.Group();
       wrapper.add(rawObj);
@@ -488,9 +627,13 @@ export function ThreeViewport({
       wrapper.updateMatrixWorld(true);
       st.modelBounds = new THREE.Box3().setFromObject(wrapper);
       applyRenderMode(wrapper, renderModeRef.current, st.originalMats, st.sharedMats);
+      if (compareActiveRef.current) {
+        applyMaterialOverride(wrapper, st.sharedMats.rev1Diff);
+      }
+      wrapper.visible = rev1Visible;
       syncClipPlane(st);
       st.fitCamera(wrapper);
-      labActions.reportComputedMeta(model.id, meta);
+      if (!readOnly) labActions.reportComputedMeta(model.id, meta);
     };
 
     try {
@@ -507,12 +650,12 @@ export function ThreeViewport({
           '',
           (gltf) => mountGroup(gltf.scene),
           (err) => {
-            if (!cancelled) labActions.reportError(`GLTF parse failed: ${err?.message || err}`);
+            if (!cancelled && !readOnly) labActions.reportError(`GLTF parse failed: ${err?.message || err}`);
           },
         );
       }
     } catch (err) {
-      if (!cancelled) labActions.reportError(`Failed to parse ${model.name}: ${err?.message || err}`);
+      if (!cancelled && !readOnly) labActions.reportError(`Failed to parse ${model.name}: ${err?.message || err}`);
     }
 
     return () => {
@@ -521,9 +664,157 @@ export function ThreeViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model?.id, buffer, loadSeq]);
 
+  // Load Rev 2 comparison overlay aligned on the exact same origin offset
   useEffect(() => {
     const st = stateRef.current;
-    if (st?.rootGroup) {
+    if (!st) return undefined;
+
+    let cancelled = false;
+    const clearCompareGroup = () => {
+      if (st.compareGroup) {
+        st.scene.remove(st.compareGroup);
+        disposeObjectTree(st.compareGroup, st.sharedSet);
+        st.compareGroup = null;
+      }
+    };
+
+    clearCompareGroup();
+    if (!compareModel || !compareBuffer) {
+      if (st.rootGroup) {
+        applyRenderMode(st.rootGroup, renderModeRef.current, st.originalMats, st.sharedMats);
+        st.rootGroup.visible = true;
+        syncClipPlane(st);
+      }
+      return undefined;
+    }
+
+    const mountCompare = (rawObj) => {
+      if (cancelled || stateRef.current !== st) {
+        disposeObjectTree(rawObj, st.sharedSet);
+        return;
+      }
+      clearCompareGroup();
+      if (st.primaryOffset) {
+        rawObj.position.sub(st.primaryOffset);
+      } else {
+        const box = new THREE.Box3().setFromObject(rawObj);
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        rawObj.position.set(-center.x, -box.min.y, -center.z);
+      }
+
+      const wrapper = new THREE.Group();
+      wrapper.add(rawObj);
+      applyMaterialOverride(wrapper, st.sharedMats.rev2Diff);
+      wrapper.visible = rev2Visible;
+      st.compareGroup = wrapper;
+      st.scene.add(wrapper);
+      wrapper.updateMatrixWorld(true);
+
+      if (st.rootGroup) {
+        // Ensure original mats are cached before overriding with translucent red wireframe
+        applyRenderMode(st.rootGroup, renderModeRef.current, st.originalMats, st.sharedMats);
+        applyMaterialOverride(st.rootGroup, st.sharedMats.rev1Diff);
+        st.rootGroup.visible = rev1Visible;
+      } else {
+        st.modelBounds = new THREE.Box3().setFromObject(wrapper);
+        st.fitCamera(wrapper);
+      }
+      syncClipPlane(st);
+    };
+
+    try {
+      if (compareModel.format === 'stl') {
+        const loader = new STLLoader();
+        const geometry = loader.parse(compareBuffer.slice(0));
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, st.sharedMats.rev2Diff);
+        mountCompare(mesh);
+      } else {
+        const loader = new GLTFLoader();
+        loader.parse(
+          compareBuffer.slice(0),
+          '',
+          (gltf) => mountCompare(gltf.scene),
+          (err) => {
+            if (!cancelled && !readOnly) labActions.reportError(`Compare GLTF parse failed: ${err?.message || err}`);
+          },
+        );
+      }
+    } catch (err) {
+      if (!cancelled && !readOnly) labActions.reportError(`Failed to parse Rev 2 ${compareModel.name}: ${err?.message || err}`);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareModel?.name, compareBuffer, compareLoadSeq]);
+
+  // Sync Rev 1 / Rev 2 visibility and opacity
+  useEffect(() => {
+    const st = stateRef.current;
+    if (!st) return;
+    st.sharedMats.rev1Diff.opacity = rev1Opacity;
+    const isTrans = rev2Opacity < 0.99;
+    if (st.sharedMats.rev2Diff.transparent !== isTrans) {
+      st.sharedMats.rev2Diff.transparent = isTrans;
+      st.sharedMats.rev2Diff.needsUpdate = true;
+    }
+    st.sharedMats.rev2Diff.opacity = rev2Opacity;
+    if (st.rootGroup) {
+      st.rootGroup.visible = compareBuffer ? Boolean(rev1Visible) : true;
+    }
+    if (st.compareGroup) {
+      st.compareGroup.visible = Boolean(rev2Visible);
+    }
+  }, [rev1Visible, rev2Visible, rev1Opacity, rev2Opacity, compareBuffer]);
+
+  // Animate 6-DOF joints from Black-Box Telemetry Replay
+  useEffect(() => {
+    const st = stateRef.current;
+    if (!st) return;
+    const hasJoints = Boolean(replayJoints && typeof replayJoints === 'object' && Object.keys(replayJoints).length > 0);
+    if (!hasJoints) {
+      if (st.armRigGroup) st.armRigGroup.visible = false;
+      return;
+    }
+
+    const named = findNamedJointNodes(st.rootGroup);
+    const matchedKeys = Object.keys(named);
+    if (matchedKeys.length > 0) {
+      if (st.armRigGroup) st.armRigGroup.visible = false;
+      matchedKeys.forEach((k) => {
+        const deg = Number(replayJoints[k]);
+        if (!Number.isFinite(deg)) return;
+        const axis = (k === 'j2' || k === 'j3' || k === 'j5') ? 'z' : 'y';
+        named[k].rotation[axis] = deg * DEG2RAD;
+      });
+      return;
+    }
+
+    if (!st.armRigGroup) {
+      const rig = buildArmRig();
+      st.armRigGroup = rig.group;
+      st.armJoints = rig.joints;
+      st.scene.add(rig.group);
+      if (!st.rootGroup && !st.compareGroup) {
+        st.fitCamera(rig.group);
+      }
+    }
+    st.armRigGroup.visible = true;
+    const axisMap = { j1: 'y', j2: 'z', j3: 'z', j4: 'y', j5: 'z', j6: 'y' };
+    Object.entries(axisMap).forEach(([k, axis]) => {
+      const deg = Number(replayJoints[k]);
+      if (st.armJoints[k] && Number.isFinite(deg)) {
+        st.armJoints[k].rotation[axis] = deg * DEG2RAD;
+      }
+    });
+  }, [replayJoints]);
+
+  useEffect(() => {
+    const st = stateRef.current;
+    if (st?.rootGroup && !compareActiveRef.current) {
       applyRenderMode(st.rootGroup, renderMode, st.originalMats, st.sharedMats);
       syncClipPlane(st);
     }
@@ -592,13 +883,16 @@ export function ThreeViewport({
 
   useEffect(() => {
     const st = stateRef.current;
-    if (resetCameraTick && st?.rootGroup) st.fitCamera(st.rootGroup);
+    if (resetCameraTick) {
+      const target = st?.rootGroup || st?.compareGroup || st?.armRigGroup;
+      if (target) st.fitCamera(target);
+    }
   }, [resetCameraTick]);
 
   return (
     <div
       ref={hostRef}
-      className={`w-full h-full ${measureMode ? 'cursor-crosshair' : ''}`}
+      className={`w-full h-full ${measureMode && !readOnly ? 'cursor-crosshair' : ''}`}
     />
   );
 }

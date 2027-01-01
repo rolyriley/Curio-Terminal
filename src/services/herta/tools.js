@@ -9,6 +9,8 @@
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { memoryActions } from '../../store/memoryStore.js';
 import { sandboxStore } from '../../store/sandboxStore.js';
+import { inventoryStore } from '../../store/inventoryStore.js';
+import { INVENTORY_CATEGORIES, queryInventory } from '../inventory/inventoryModel.js';
 import { getActiveUiCurio, lookupCurio, queryCurios, resolveCurioStatusUpdate } from './curioQuery.js';
 
 export const HERTA_INTERACTION_TOOLS = [
@@ -157,6 +159,22 @@ export const HERTA_INTERACTION_TOOLS = [
         question: { type: 'string', description: 'Engineering, DFM, or geometry question to evaluate on the screenshot.' },
       },
       required: ['question'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'search_inventory',
+    description: 'Search the operator\'s Parts Bin & Salvage Inventory before suggesting purchases. Returns matching owned parts with quantities, measured dimensions (mm), notes, and unit cost in MYR.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Optional keyword matched against part name, category, measured dimensions, or notes.' },
+        category: {
+          type: 'string',
+          enum: ['all', ...INVENTORY_CATEGORIES],
+          description: 'Optional inventory category filter.',
+        },
+      },
     },
   },
   {
@@ -338,6 +356,16 @@ export async function executeHertaTool(call, bridges = {}) {
         data: capture.base64,
         dataUrl: capture.dataUrl,
       },
+    };
+  }
+
+  if (name === 'search_inventory') {
+    const items = inventoryStore.getState().items;
+    return {
+      response: queryInventory(items, {
+        query: args.query,
+        category: args.category,
+      }),
     };
   }
 

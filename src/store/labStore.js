@@ -37,11 +37,20 @@ export const labStore = createStore({
   clipCoordMm: 0,
   loading: false,
   error: null,
+  // Revision diff overlay (Rev 1 vs Rev 2 — kept strictly in memory)
+  compareModel: null,
+  compareBuffer: null,
+  compareLoadSeq: 0,
+  rev1Visible: true,
+  rev2Visible: true,
+  rev1Opacity: 0.35,
+  rev2Opacity: 0.92,
 });
 
 let captureCallback = null;
 let triViewCaptureCallback = null;
 let latestRequestSeq = 0;
+let compareRequestSeq = 0;
 const set = (p) => labStore.setState(p);
 const get = () => labStore.getState();
 
@@ -103,6 +112,43 @@ export const labActions = {
     measureResult: null,
     measureClearTick: s.measureClearTick + 1,
   })),
+  toggleRev1Visible: () => set((s) => ({ rev1Visible: !s.rev1Visible })),
+  toggleRev2Visible: () => set((s) => ({ rev2Visible: !s.rev2Visible })),
+  setRev1Opacity: (v) => set({ rev1Opacity: Math.max(0.1, Math.min(1, Number(v) || 0.35)) }),
+  setRev2Opacity: (v) => set({ rev2Opacity: Math.max(0.1, Math.min(1, Number(v) || 0.92)) }),
+  clearCompare: () => set({
+    compareModel: null,
+    compareBuffer: null,
+    rev1Visible: true,
+    rev2Visible: true,
+  }),
+  async loadCompareFile(file) {
+    if (!file) return null;
+    const req = ++compareRequestSeq;
+    const name = String(file.name || 'rev2.stl');
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    if (!['stl', 'glb', 'gltf'].includes(ext)) {
+      vaultActions.toast('Compare Rev supports .stl, .glb, or .gltf files.', 'error');
+      return null;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      if (req !== compareRequestSeq) return null;
+      set({
+        compareModel: { name, format: ext, sizeBytes: file.size || buffer.byteLength },
+        compareBuffer: buffer,
+        compareLoadSeq: req,
+        rev1Visible: true,
+        rev2Visible: true,
+      });
+      vaultActions.toast(`Loaded Rev 2 overlay: ${name} (local memory only).`, 'success');
+      return { name, format: ext };
+    } catch (err) {
+      if (req !== compareRequestSeq) return null;
+      vaultActions.toast(err?.message || 'Failed to read compare model.', 'error');
+      return null;
+    }
+  },
   clearMissingPrompt: () => set({ missingModelPrompt: null }),
   clearError: () => set({ error: null }),
   reportError: (msg) => {

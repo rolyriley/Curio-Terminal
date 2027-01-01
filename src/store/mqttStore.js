@@ -3,12 +3,30 @@ import { settingsStore, updateSettings } from '../services/settings.js';
 import {
   validateMqttUrl, parseTelemetryPayload, connectMqtt, disconnectMqtt,
   subscribeTopic, unsubscribeTopic, publishApprovedMessage,
+  publishEmergencyHalt, publishHeartbeatPing,
 } from '../services/mqttClient.js';
 import { vaultActions } from './vaultStore.js';
 import { hertaActions } from './hertaStore.js';
 import { playSFX } from '../lib/audio.js';
 import { uid } from '../lib/schema.js';
 import { generateDemoTelemetryPayload, buildTelemetryCsv } from '../lib/telemetryTools.js';
+import {
+  evaluateCommandSafety,
+  EMERGENCY_HALT_TOPIC,
+  EMERGENCY_HALT_PAYLOAD,
+  getSafetyProfile,
+} from '../lib/hardwareSafety.js';
+import {
+  createWatchdogState,
+  recordWatchdogPingSent,
+  recordWatchdogAck,
+  checkWatchdogTimeout,
+  rearmWatchdog as rearmWatchdogState,
+} from '../lib/watchdog.js';
+import {
+  DEFAULT_PROTOCOL_CONTRACT,
+  validatePayloadAgainstContract,
+} from '../lib/protocolContract.js';
 
 const MAX_LOG = 80;
 const MAX_HISTORY = 40;
@@ -27,6 +45,14 @@ export const mqttStore = createStore({
   demoStreaming: false,
   isRecording: false,
   recordedCount: 0,
+  safetyProfile: 'sim_only',
+  halted: false,
+  haltReason: '',
+  armed: false,
+  watchdog: createWatchdogState(),
+  protocolContract: DEFAULT_PROTOCOL_CONTRACT,
+  contractValidationEnabled: false,
+  lastValidationErrors: [],
 });
 
 const set = (p) => mqttStore.setState(p);
@@ -34,12 +60,20 @@ const get = () => mqttStore.getState();
 
 let demoTimer = null;
 let demoTick = 0;
+let watchdogTimer = null;
 let recordedRows = [];
 
 function clearDemoTimer() {
   if (demoTimer) {
     clearInterval(demoTimer);
     demoTimer = null;
+  }
+}
+
+function clearWatchdogTimer() {
+  if (watchdogTimer) {
+    clearInterval(watchdogTimer);
+    watchdogTimer = null;
   }
 }
 
@@ -54,6 +88,15 @@ function handleIncoming(topic, raw) {
   const parsedInfo = parseTelemetryPayload(raw);
   const now = Date.now();
   const isPlainObj = parsedInfo.isJson && parsedInfo.parsed && typeof parsedInfo.parsed === 'object' && !Array.isArray(parsedInfo.parsed);
+  const isHeartbeat = /\/(pong|heartbeat)$/i.test(String(topic || ''))
+    || parsedInfo.parsed?.type === 'pong'
+    || parsedInfo.parsed?.type === 'heartbeat';
+
+  let validationErrors = null;
+  if (get().contractValidationEnabled && isPlainObj && !isHeartbeat) {
+    const check = validatePayloadAgainstContract(parsedInfo.parsed, get().protocolContract?.telemetryFields || []);
+    validationErrors = check.errors;
+  }
 
   let nextRecordedCount = get().recordedCount;
   if (get().isRecording) {
@@ -96,12 +139,55 @@ function handleIncoming(topic, raw) {
       telemetryByTopic: { ...s.telemetryByTopic, [topic]: nextEntry },
       messageLog: [logItem, ...s.messageLog.slice(0, MAX_LOG - 1)],
       ...(s.isRecording ? { recordedCount: nextRecordedCount } : {}),
+      ...(isHeartbeat ? { watchdog: recordWatchdogAck(s.watchdog, now, parsedInfo.parsed?.rtt_ms ?? null) } : {}),
+      ...(validationErrors !== null ? { lastValidationErrors: validationErrors } : {}),
     };
   });
 }
 
 function appendAudit(entry) {
   set((s) => ({ publishHistory: [{ ...entry, id: uid('aud'), ts: Date.now() }, ...s.publishHistory.slice(0, MAX_HISTORY - 1)] }));
+}
+
+function runWatchdogTick() {
+  const cur = get();
+  if (!cur.watchdog.enabled) {
+    clearWatchdogTimer();
+    return;
+  }
+  const now = Date.now();
+  const checked = checkWatchdogTimeout(cur.watchdog, now);
+  let nextWd = checked.state;
+
+  if (cur.status === 'connected') {
+    publishHeartbeatPing('esp32/ping', JSON.stringify({ type: 'ping', ts: now }));
+    nextWd = recordWatchdogPingSent(nextWd, now);
+  }
+
+  set({
+    watchdog: nextWd,
+    ...(checked.trippedNow ? { armed: false } : {}),
+  });
+
+  if (checked.trippedNow) {
+    appendAudit({
+      topic: 'system/watchdog',
+      payload: JSON.stringify({ missedCount: nextWd.missedCount, intervalMs: nextWd.intervalMs }),
+      reason: '2 consecutive heartbeat timeouts — dead-man lock engaged.',
+      source: 'system',
+      outcome: 'WATCHDOG_TRIP',
+    });
+    playSFX('alert');
+    vaultActions.toast('Watchdog tripped: LOCKED after 2 missed heartbeats. Manual re-arm required.', 'error');
+  }
+}
+
+function restartWatchdogTimer() {
+  clearWatchdogTimer();
+  const wd = get().watchdog;
+  if (!wd.enabled) return;
+  const interval = Math.max(500, Number(wd.intervalMs) || 2000);
+  watchdogTimer = setInterval(runWatchdogTick, interval);
 }
 
 export const mqttActions = {
@@ -137,8 +223,119 @@ export const mqttActions = {
 
   disconnect() {
     disconnectMqtt();
-    set({ status: 'disconnected', error: null });
+    set({ status: 'disconnected', error: null, armed: false });
     vaultActions.toast('MQTT broker disconnected.', 'info');
+  },
+
+  setSafetyProfile(profileId) {
+    const profile = getSafetyProfile(profileId);
+    set((s) => ({
+      safetyProfile: profile.id,
+      armed: profile.allowLiveMotion ? s.armed : false,
+    }));
+    vaultActions.toast(`Safety profile switched to ${profile.label}.`, 'info');
+  },
+
+  setArmed(val) {
+    const next = Boolean(val);
+    if (!next) {
+      set({ armed: false });
+      return true;
+    }
+    const cur = get();
+    const profile = getSafetyProfile(cur.safetyProfile);
+    if (!profile.allowLiveMotion) {
+      vaultActions.toast(`Cannot arm in "${profile.label}" profile — switch to Bench or Full Rig first.`, 'warn');
+      return false;
+    }
+    if (cur.halted) {
+      vaultActions.toast('Cannot arm while HALT latch is active — reset latch after physical inspection.', 'error');
+      return false;
+    }
+    if (cur.watchdog.locked) {
+      vaultActions.toast('Cannot arm while watchdog is LOCKED — wait for heartbeat recovery & manually re-arm.', 'error');
+      return false;
+    }
+    set({ armed: true });
+    vaultActions.toast(`Motion controls ARMED (${profile.label}). Esc triggers software HALT.`, 'warn');
+    return true;
+  },
+
+  triggerEmergencyHalt(reason = 'Operator HALT') {
+    const wasConnected = get().status === 'connected';
+    set({
+      pendingPublish: null,
+      halted: true,
+      haltReason: String(reason || 'Operator HALT'),
+      armed: false,
+    });
+    if (wasConnected) {
+      publishEmergencyHalt(EMERGENCY_HALT_TOPIC, EMERGENCY_HALT_PAYLOAD);
+    }
+    appendAudit({
+      topic: EMERGENCY_HALT_TOPIC,
+      payload: EMERGENCY_HALT_PAYLOAD,
+      reason: `${reason}${wasConnected ? ' (published to broker)' : ' (broker offline — latched locally)'}`,
+      source: 'estop',
+      outcome: 'EMERGENCY_HALT',
+    });
+    playSFX('alert');
+    vaultActions.toast(`EMERGENCY HALT latched (${reason}). Secondary software layer — use hardware DC E-stop for safety.`, 'error');
+  },
+
+  resetHaltLatch() {
+    set({ halted: false, haltReason: '' });
+    vaultActions.toast('Software HALT latch cleared. Confirm physical workspace before re-arming.', 'info');
+  },
+
+  startWatchdog() {
+    const now = Date.now();
+    const connected = get().status === 'connected';
+    set((s) => {
+      let wd = { ...s.watchdog, enabled: true };
+      if (connected) wd = recordWatchdogPingSent(wd, now);
+      return { watchdog: wd };
+    });
+    if (connected) {
+      publishHeartbeatPing('esp32/ping', JSON.stringify({ type: 'ping', ts: now }));
+    }
+    restartWatchdogTimer();
+    vaultActions.toast(`Heartbeat watchdog enabled (${get().watchdog.intervalMs} ms).`, 'info');
+  },
+
+  stopWatchdog() {
+    clearWatchdogTimer();
+    set((s) => ({ watchdog: { ...s.watchdog, enabled: false, pendingPingTs: null } }));
+    vaultActions.toast('Heartbeat watchdog disabled.', 'info');
+  },
+
+  setWatchdogInterval(ms) {
+    const clamped = Math.max(500, Math.min(30000, Math.floor(Number(ms) || 2000)));
+    set((s) => ({ watchdog: { ...s.watchdog, intervalMs: clamped } }));
+    if (get().watchdog.enabled) restartWatchdogTimer();
+  },
+
+  rearmWatchdog() {
+    const res = rearmWatchdogState(get().watchdog);
+    set({ watchdog: res.state });
+    vaultActions.toast(res.reason, res.ok ? 'success' : 'error');
+    return res.ok;
+  },
+
+  simulateHeartbeatAck(rttMs = 18) {
+    const now = Date.now();
+    set((s) => ({ watchdog: recordWatchdogAck(s.watchdog, now, rttMs) }));
+    vaultActions.toast(`Heartbeat ACK recorded (${Math.round(Number(rttMs) || 0)} ms).`, 'info');
+  },
+
+  setProtocolContract(contract) {
+    if (!contract || typeof contract !== 'object') return;
+    set({ protocolContract: contract });
+  },
+
+  setContractValidationEnabled(enabled) {
+    const on = Boolean(enabled);
+    set({ contractValidationEnabled: on, ...(on ? {} : { lastValidationErrors: [] }) });
   },
 
   startDemoStream() {
@@ -228,14 +425,37 @@ export const mqttActions = {
   },
 
   clearTelemetry() {
-    set({ telemetryByTopic: {}, messageLog: [] });
+    set({ telemetryByTopic: {}, messageLog: [], lastValidationErrors: [] });
   },
 
   /** Opens the mandatory Safety Gate modal — NEVER publishes directly. */
   proposePublish({ topic, payload, reason = '', source = 'herta' }) {
     const cleanTopic = String(topic || '').trim();
     const cleanPayload = typeof payload === 'string' ? payload : JSON.stringify(payload ?? '');
-    if (!cleanTopic) return vaultActions.toast('Topic is required to propose a command.', 'warn');
+    if (!cleanTopic) {
+      vaultActions.toast('Topic is required to propose a command.', 'warn');
+      return false;
+    }
+    const cur = get();
+    const safety = evaluateCommandSafety({
+      topic: cleanTopic,
+      payload: cleanPayload,
+      profileId: cur.safetyProfile,
+      watchdogTripped: cur.watchdog.locked,
+      halted: cur.halted,
+    });
+    if (!safety.allowed) {
+      appendAudit({
+        topic: cleanTopic,
+        payload: cleanPayload,
+        reason: safety.reason,
+        source: source === 'manual' ? 'manual' : 'herta',
+        outcome: 'BLOCKED',
+      });
+      playSFX('alert');
+      vaultActions.toast(safety.reason, 'error');
+      return false;
+    }
     set({
       pendingPublish: {
         id: uid('gate'),
@@ -247,6 +467,7 @@ export const mqttActions = {
       },
     });
     playSFX('alert');
+    return true;
   },
 
   /** ONLY caller of publishApprovedMessage — invoked solely by SafetyGateModal confirm button. */
@@ -255,6 +476,21 @@ export const mqttActions = {
     if (!pending) return;
     if (get().status !== 'connected') {
       vaultActions.toast('Cannot transmit: MQTT broker is disconnected.', 'error');
+      return;
+    }
+    const cur = get();
+    const safety = evaluateCommandSafety({
+      topic: pending.topic,
+      payload: pending.payload,
+      profileId: cur.safetyProfile,
+      watchdogTripped: cur.watchdog.locked,
+      halted: cur.halted,
+    });
+    if (!safety.allowed) {
+      appendAudit({ ...pending, outcome: 'BLOCKED', reason: safety.reason });
+      set({ pendingPublish: null });
+      playSFX('alert');
+      vaultActions.toast(safety.reason, 'error');
       return;
     }
     try {
@@ -282,7 +518,7 @@ export const mqttActions = {
     const s = get();
     const topics = Object.values(s.telemetryByTopic).slice(0, 10);
     return {
-      status: `${s.status}${s.demoStreaming ? ' (demo stream active)' : ''}`,
+      status: `${s.status}${s.demoStreaming ? ' (demo stream active)' : ''} [profile=${s.safetyProfile}${s.halted ? ', HALTED' : ''}${s.watchdog.locked ? ', WATCHDOG_LOCKED' : ''}]`,
       url: s.activeUrl,
       topics: topics.map((t) => `  - ${t.topic}: ${t.raw.slice(0, 120)}`).join('\n'),
     };

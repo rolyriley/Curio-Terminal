@@ -93,6 +93,7 @@ export function buildHertaSystemPrompt({
     '- Call `forge_curio` when asked to capture, save, synthesize, or record a concept/formula/design note as a Curio. Provide concise `exam_spec` and `negative_trap` when relevant.',
     '- Call `highlight_graph_node` when asked to locate, show, focus, or map concepts/nodes/corrupted topics on the knowledge graph.',
     '- Call `inspect_active_3d_model` when asked to visually inspect, critique, or check DFM/geometry of the loaded CAD model.',
+    '- Call `search_inventory({ query, category })` BEFORE recommending hardware/electronics purchases, so you check bearings, fasteners, encoders, motors, optics, filament, and salvaged parts already in the operator\'s Parts Bin.',
     '- When the operator attaches images (diagrams, equations, circuits, screenshots, photos, or 3D views), analyze the visible details directly from first principles and offer to call `forge_curio` when capturing the takeaway makes sense.',
     '- Call `request_mqtt_publish` when proposing ANY physical hardware command or MQTT message. NEVER claim a hardware command was already transmitted — `request_mqtt_publish` only opens the operator Safety Gate modal for manual [CONFIRM / ABORT].',
     '',

@@ -25,6 +25,7 @@ import {
 import { normalizeMemoryDoc } from './herta/memoryModel.js';
 import { normalizeInboxItem, toFirestoreInboxItem, sortInboxItems } from './inbox/inboxModel.js';
 import { normalizeConceptDiff, toFirestoreConceptDiff, sortConceptDiffs } from './diff/diffModel.js';
+import { normalizeInventoryItem, toFirestoreInventoryItem, sortInventoryItems } from './inventory/inventoryModel.js';
 import { offlineQueue, isLikelyNetworkError } from './offlineQueue.js';
 
 let fbAuth = null;
@@ -276,6 +277,35 @@ export const CloudSync = {
 
   deleteConceptDiff: safeQueued('Delete concept diff', 'conceptDiffs', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('conceptDiffs', id))),
 
+  // --- Parts Bin & Salvage Inventory (artifacts/{APP_ID}/users/{uid}/inventory/{partId}) ---
+  listenInventory(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userCol('inventory'),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeInventoryItem({ ...d.data(), id: d.id }))
+          .filter((it) => it.id);
+        onData(sortInventoryItems(items));
+      },
+      (err) => console.error('Inventory sync error:', err),
+    );
+  },
+
+  saveInventoryItem: safeQueued(
+    'Save inventory item',
+    'inventory',
+    'save',
+    (item) => item?.id,
+    (item) => toFirestoreInventoryItem(item),
+    (item) => {
+      if (!item?.id) return null;
+      return setDoc(userDoc('inventory', item.id), toFirestoreInventoryItem(item));
+    },
+  ),
+
+  deleteInventoryItem: safeQueued('Delete inventory item', 'inventory', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('inventory', id))),
+
   wipeAllData: safe('Wipe cloud data', () => Promise.all([
     clearCollection('sectors'), clearCollection('curios'), clearCollection('queue'), clearCollection('countdowns'),
     setDoc(userDoc('meta', 'profile'), { ...DEFAULT_PROFILE }),
@@ -350,7 +380,7 @@ function setupOfflineReplay() {
     } else if (entity === 'conceptDiffs') {
       await setDoc(userDoc('conceptDiffs', entityId), toFirestoreConceptDiff(payload));
     } else if (entity === 'inventory' && payload) {
-      await setDoc(userDoc('inventory', entityId), payload);
+      await setDoc(userDoc('inventory', entityId), toFirestoreInventoryItem(payload));
     }
   });
 

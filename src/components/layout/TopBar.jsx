@@ -5,6 +5,8 @@ import { timerStore, formatMMSS } from '../../store/timerStore.js';
 import { inboxStore } from '../../store/inboxStore.js';
 import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
 import { offlineQueueStore, offlineQueue } from '../../services/offlineQueue.js';
+import { mqttStore, mqttActions } from '../../store/mqttStore.js';
+import { HARDWARE_ESTOP_DISCLAIMER } from '../../lib/hardwareSafety.js';
 import { settingsStore, updateSettings, hasAnyConfiguredProvider } from '../../services/settings.js';
 import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
@@ -25,6 +27,7 @@ export function TopBar() {
   const curios = useStore(vaultStore, (s) => s.curios);
   const pendingInbox = useStore(inboxStore, (s) => s.items.filter((it) => it.status === 'pending').length);
   const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const mqttHalted = useStore(mqttStore, (s) => s.halted);
   const timer = useStore(timerStore, (s) => ({
     mode: s.mode,
     remainingSec: s.remainingSec,
@@ -115,6 +118,28 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => mqttActions.triggerEmergencyHalt('TopBar HALT button')}
+          title={`Software Emergency HALT (Shift+Esc). ${HARDWARE_ESTOP_DISCLAIMER}`}
+          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] font-extrabold ${
+            mqttHalted
+              ? '!bg-rose-700 !border-rose-300 !text-white animate-pulse'
+              : '!bg-rose-600/85 hover:!bg-rose-500 !border-rose-400/70 !text-white'
+          }`}
+        >
+          {mqttHalted ? 'HALTED' : 'HALT'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => vaultActions.setModal('parts-bin')}
+          title="Parts Bin & Salvage Inventory"
+          className="btn !px-2 !py-1.5 cursor-pointer !text-[10px] hidden sm:inline-flex"
+        >
+          <span>Parts</span>
+        </button>
+
         <button
           type="button"
           onClick={() => sandboxActions.toggleSandbox()}
