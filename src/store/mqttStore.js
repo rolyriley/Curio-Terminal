@@ -8,10 +8,12 @@ import { vaultActions } from './vaultStore.js';
 import { hertaActions } from './hertaStore.js';
 import { playSFX } from '../lib/audio.js';
 import { uid } from '../lib/schema.js';
+import { generateDemoTelemetryPayload, buildTelemetryCsv } from '../lib/telemetryTools.js';
 
 const MAX_LOG = 80;
 const MAX_HISTORY = 40;
 const MAX_SPARK = 24;
+const MAX_RECORDED_ROWS = 20000;
 
 export const mqttStore = createStore({
   status: 'disconnected',
@@ -22,18 +24,55 @@ export const mqttStore = createStore({
   messageLog: [],
   pendingPublish: null,
   publishHistory: [],
+  demoStreaming: false,
+  isRecording: false,
+  recordedCount: 0,
 });
 
 const set = (p) => mqttStore.setState(p);
 const get = () => mqttStore.getState();
 
+let demoTimer = null;
+let demoTick = 0;
+let recordedRows = [];
+
+function clearDemoTimer() {
+  if (demoTimer) {
+    clearInterval(demoTimer);
+    demoTimer = null;
+  }
+}
+
+function formatCsvFilename() {
+  const iso = new Date().toISOString();
+  const datePart = iso.slice(0, 10);
+  const timePart = iso.slice(11, 19).replace(/:/g, '');
+  return `curio-telemetry-${datePart}_${timePart}.csv`;
+}
+
 function handleIncoming(topic, raw) {
   const parsedInfo = parseTelemetryPayload(raw);
   const now = Date.now();
+  const isPlainObj = parsedInfo.isJson && parsedInfo.parsed && typeof parsedInfo.parsed === 'object' && !Array.isArray(parsedInfo.parsed);
+
+  let nextRecordedCount = get().recordedCount;
+  if (get().isRecording) {
+    if (recordedRows.length < MAX_RECORDED_ROWS) {
+      recordedRows.push({
+        ts: now,
+        isoTime: new Date(now).toISOString(),
+        topic,
+        raw: parsedInfo.raw,
+        parsed: isPlainObj ? parsedInfo.parsed : null,
+      });
+    }
+    nextRecordedCount = recordedRows.length;
+  }
+
   set((s) => {
     const prev = s.telemetryByTopic[topic];
     const numericHistory = { ...(prev?.numericHistory || {}) };
-    if (parsedInfo.isJson && parsedInfo.parsed && typeof parsedInfo.parsed === 'object' && !Array.isArray(parsedInfo.parsed)) {
+    if (isPlainObj) {
       Object.entries(parsedInfo.parsed).forEach(([k, v]) => {
         if (typeof v === 'number' && Number.isFinite(v)) {
           numericHistory[k] = [...(numericHistory[k] || []).slice(-(MAX_SPARK - 1)), v];
@@ -56,6 +95,7 @@ function handleIncoming(topic, raw) {
     return {
       telemetryByTopic: { ...s.telemetryByTopic, [topic]: nextEntry },
       messageLog: [logItem, ...s.messageLog.slice(0, MAX_LOG - 1)],
+      ...(s.isRecording ? { recordedCount: nextRecordedCount } : {}),
     };
   });
 }
@@ -66,6 +106,7 @@ function appendAudit(entry) {
 
 export const mqttActions = {
   connect() {
+    mqttActions.stopDemoStream({ silent: true });
     const cfg = settingsStore.getState().mqtt;
     const check = validateMqttUrl(cfg.url);
     if (!check.valid) {
@@ -98,6 +139,67 @@ export const mqttActions = {
     disconnectMqtt();
     set({ status: 'disconnected', error: null });
     vaultActions.toast('MQTT broker disconnected.', 'info');
+  },
+
+  startDemoStream() {
+    const st = get().status;
+    if (st === 'connected' || st === 'connecting' || st === 'reconnecting') {
+      vaultActions.toast('Disconnect the live MQTT broker before starting Demo Stream.', 'warn');
+      return false;
+    }
+    clearDemoTimer();
+    demoTick = 0;
+    // NEVER alter mqttStore.status — real Safety Gate stays offline when no broker is connected.
+    set({ demoStreaming: true });
+    const emit = () => {
+      const sample = generateDemoTelemetryPayload(demoTick);
+      demoTick += 1;
+      handleIncoming(sample.topic, JSON.stringify(sample.payload));
+    };
+    emit();
+    demoTimer = setInterval(emit, 500);
+    vaultActions.toast('Demo Stream started (2 Hz simulated ESP32 6-DOF arm).', 'info');
+    return true;
+  },
+
+  stopDemoStream({ silent = false } = {}) {
+    const wasRunning = Boolean(demoTimer || get().demoStreaming);
+    clearDemoTimer();
+    if (get().demoStreaming) set({ demoStreaming: false });
+    if (wasRunning && !silent) vaultActions.toast('Demo Stream stopped.', 'info');
+  },
+
+  toggleDemoStream() {
+    if (get().demoStreaming) mqttActions.stopDemoStream();
+    else mqttActions.startDemoStream();
+  },
+
+  startRecording() {
+    recordedRows = [];
+    set({ isRecording: true, recordedCount: 0 });
+    vaultActions.toast('Recording incoming telemetry for CSV export.', 'info');
+  },
+
+  stopAndExportCsv() {
+    const rows = recordedRows;
+    recordedRows = [];
+    set({ isRecording: false, recordedCount: 0 });
+    if (rows.length === 0) {
+      vaultActions.toast('No telemetry payloads recorded yet.', 'warn');
+      return 0;
+    }
+    const csv = buildTelemetryCsv(rows);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = formatCsvFilename();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    vaultActions.toast(`Exported ${rows.length} telemetry row${rows.length === 1 ? '' : 's'} to CSV.`, 'success');
+    return rows.length;
   },
 
   async addTopic(topic) {
@@ -180,7 +282,7 @@ export const mqttActions = {
     const s = get();
     const topics = Object.values(s.telemetryByTopic).slice(0, 10);
     return {
-      status: s.status,
+      status: `${s.status}${s.demoStreaming ? ' (demo stream active)' : ''}`,
       url: s.activeUrl,
       topics: topics.map((t) => `  - ${t.topic}: ${t.raw.slice(0, 120)}`).join('\n'),
     };

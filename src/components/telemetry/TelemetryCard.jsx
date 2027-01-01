@@ -40,7 +40,7 @@ export function TelemetryCard({ entry }) {
 
       {isObj ? (
         <div className="grid grid-cols-2 gap-2">
-          {Object.entries(entry.parsed).slice(0, 8).map(([k, v]) => (
+          {Object.entries(entry.parsed).slice(0, 12).map(([k, v]) => (
             <div key={k} className="p-2 rounded-xl bg-void border border-slate-800/90 space-y-1">
               <div className="text-[9px] font-mono uppercase text-slate-500 truncate">{k}</div>
               <div className="text-sm font-mono font-bold text-white truncate">

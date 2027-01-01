@@ -20,6 +20,9 @@ export function TelemetryView() {
   const telemetryByTopic = useStore(mqttStore, (s) => s.telemetryByTopic);
   const messageLog = useStore(mqttStore, (s) => s.messageLog);
   const publishHistory = useStore(mqttStore, (s) => s.publishHistory);
+  const demoStreaming = useStore(mqttStore, (s) => s.demoStreaming);
+  const isRecording = useStore(mqttStore, (s) => s.isRecording);
+  const recordedCount = useStore(mqttStore, (s) => s.recordedCount);
   const mqttCfg = useStore(settingsStore, (s) => s.mqtt);
 
   const [newTopic, setNewTopic] = useState('');
@@ -30,6 +33,7 @@ export function TelemetryView() {
 
   const urlCheck = validateMqttUrl(mqttCfg.url);
   const cards = Object.values(telemetryByTopic).sort((a, b) => b.updatedAt - a.updatedAt);
+  const isBrokerActive = status === 'connected' || status === 'connecting' || status === 'reconnecting';
 
   const handlePropose = (e) => {
     e.preventDefault();
@@ -45,15 +49,47 @@ export function TelemetryView() {
             <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-mono border uppercase ${STATUS_STYLE[status] || STATUS_STYLE.disconnected}`}>
               {status}
             </span>
+            {demoStreaming && (
+              <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono border bg-cyan-500/15 border-cyan-400/50 text-cyan-200 flex items-center gap-1 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                DEMO 2Hz
+              </span>
+            )}
             <span className="text-xs font-mono text-slate-300 truncate">
-              {mqttCfg.url || 'No broker URL configured'}
+              {mqttCfg.url || (demoStreaming ? 'Simulated ESP32 Telemetry (local)' : 'No broker URL configured')}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
-            {status === 'connected' || status === 'connecting' || status === 'reconnecting' ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isBrokerActive ? (
               <button type="button" onClick={() => mqttActions.disconnect()} className="btn btn-danger cursor-pointer">Disconnect</button>
             ) : (
               <button type="button" onClick={() => mqttActions.connect()} className="btn btn-primary cursor-pointer">Connect wss://</button>
+            )}
+            <button
+              type="button"
+              disabled={isBrokerActive && !demoStreaming}
+              onClick={() => mqttActions.toggleDemoStream()}
+              className={`btn cursor-pointer ${demoStreaming ? '!border-cyan-400/60 !bg-cyan-500/15 !text-cyan-200' : ''}`}
+            >
+              {demoStreaming ? 'Stop Demo' : 'Demo Stream'}
+            </button>
+            {isRecording ? (
+              <button
+                type="button"
+                onClick={() => mqttActions.stopAndExportCsv()}
+                className="btn btn-danger cursor-pointer flex items-center gap-1.5"
+              >
+                <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse" />
+                ■ Stop &amp; Export CSV ({recordedCount})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => mqttActions.startRecording()}
+                className="btn cursor-pointer"
+              >
+                ● Record CSV
+              </button>
             )}
             <button type="button" onClick={() => vaultActions.setModal('settings')} className="btn cursor-pointer">Broker Settings</button>
             {cards.length > 0 && (
@@ -99,13 +135,22 @@ export function TelemetryView() {
 
       {/* Live Telemetry Cards */}
       {cards.length === 0 ? (
-        <div className="glass hud-corners rounded-2xl p-8 text-center space-y-2.5">
+        <div className="glass hud-corners rounded-2xl p-8 text-center space-y-3">
           <div className="text-2xl">📡</div>
           <h3 className="text-base font-bold text-white">Awaiting ESP32 / Sensor Telemetry</h3>
           <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
             Configure a TLS WebSocket broker (<code className="text-cyan-300">wss://&lt;host&gt;:8884/mqtt</code> — HiveMQ Cloud, EMQX Cloud, or TLS Mosquitto) in Settings. Incoming JSON payloads like{' '}
             <code className="text-violet-300">{`{"temp_c":34.2,"voltage":11.8,"rpm":4200}`}</code> auto-render live cards with sparklines.
           </p>
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => mqttActions.startDemoStream()}
+              className="btn !border-cyan-400/50 !text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 cursor-pointer"
+            >
+              Start 2 Hz Demo Stream
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
