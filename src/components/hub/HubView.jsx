@@ -3,6 +3,7 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { COLOR_KEYS, QUICK_SECTOR_PRESETS, getSectorStyle } from '../../lib/constants.js';
 import { buildBackup, detectBackupFormat } from '../../lib/schema.js';
+import { DecayForecastChart } from '../common/DecayForecastChart.jsx';
 
 export function HubView() {
   const sectors = useStore(vaultStore, (s) => s.sectors);
@@ -89,6 +90,10 @@ export function HubView() {
 
   return (
     <div className="h-full overflow-y-auto p-4 max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 content-start">
+      <div className="lg:col-span-2">
+        <DecayForecastChart />
+      </div>
+
       {/* Sector Manager */}
       <section className="glass rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between">
@@ -224,6 +229,10 @@ export function HubView() {
           <button type="button" onClick={handleCopy} className="btn cursor-pointer">Copy JSON</button>
           <button type="button" onClick={() => fileRef.current?.click()} className="btn cursor-pointer">Import .JSON</button>
           <button type="button" onClick={() => vaultActions.setModal('paste')} className="btn cursor-pointer">Paste JSON</button>
+          <button type="button" onClick={() => vaultActions.setModal('pack-export')} className="btn !text-cyan-200 !border-cyan-500/35 cursor-pointer">Share Pack / .md</button>
+          <button type="button" onClick={() => vaultActions.setModal('pack-import')} className="btn !text-violet-200 !border-violet-500/35 cursor-pointer">Import Pack / .md</button>
+          <button type="button" onClick={() => vaultActions.setModal('showcase-export')} className="btn !text-emerald-200 !border-emerald-500/35 cursor-pointer">Generate Showcase</button>
+          <button type="button" onClick={() => vaultActions.openShowcase()} className="btn cursor-pointer">Showcase Viewer</button>
           <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={handleImport} />
         </div>
 

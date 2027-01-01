@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { memoryStore } from '../../store/memoryStore.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
 import {
   settingsStore,
   updateSettings,
@@ -18,7 +19,7 @@ import {
 } from '../../services/llmCooldowns.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { buildHertaSystemPrompt } from '../../services/herta/persona.js';
-import { estimateThreadTokens } from '../../lib/contextWeight.js';
+import { estimateDetailedTokenBreakdown, estimateThreadTokens } from '../../lib/contextWeight.js';
 import { MessageBubble } from './MessageBubble.jsx';
 import {
   IMAGE_ACCEPT, MAX_IMAGES_PER_MESSAGE, extractClipboardImageFiles, fileToImageAttachment,
@@ -57,7 +58,12 @@ export function HertaDock() {
   const chats = useStore(hertaStore, (s) => s.chats);
   const activeChatId = useStore(hertaStore, (s) => s.activeChatId);
   const syncMode = useStore(hertaStore, (s) => s.syncMode);
-  const messages = useStore(hertaStore, (s) => s.messages);
+  const persistedMessages = useStore(hertaStore, (s) => s.messages);
+  const turnTelemetry = useStore(hertaStore, (s) => s.turnTelemetry || []);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const sandboxMessages = useStore(sandboxStore, (s) => s.messages);
+  const messages = sandboxActive ? sandboxMessages : persistedMessages;
+  const breakMyModel = useStore(hertaStore, (s) => s.breakMyModel);
   const isStreaming = useStore(hertaStore, (s) => s.isStreaming);
   const isCompressing = useStore(hertaStore, (s) => s.isCompressing);
   const memoryItems = useStore(memoryStore, (s) => s.items);
@@ -80,22 +86,32 @@ export function HertaDock() {
   }, [cooldownState.active.length]);
 
   const attachments = useStore(hertaStore, (s) => s.stagedAttachments);
-  const contextWeight = useMemo(() => {
+  const { contextWeight, detailedBreakdown } = useMemo(() => {
     const sys = buildHertaSystemPrompt({
       sectors,
       curios,
       userMemories: memoryItems,
-      autoLearnEnabled,
+      autoLearnEnabled: sandboxActive ? false : autoLearnEnabled,
+      breakMyModel,
+      sandboxActive,
     });
-    return estimateThreadTokens({
-      systemInstruction: sys,
-      messages,
-      stagedImagesCount: attachments.length,
-    });
-  }, [sectors, curios, memoryItems, autoLearnEnabled, messages, attachments.length]);
+    return {
+      contextWeight: estimateThreadTokens({
+        systemInstruction: sys,
+        messages,
+        stagedImagesCount: attachments.length,
+      }),
+      detailedBreakdown: estimateDetailedTokenBreakdown({
+        systemInstruction: sys,
+        messages,
+        stagedImagesCount: attachments.length,
+      }),
+    };
+  }, [sectors, curios, memoryItems, autoLearnEnabled, breakMyModel, sandboxActive, messages, attachments.length]);
   const realMsgCount = useMemo(() => messages.filter((m) => !m.synthetic).length, [messages]);
   const [draft, setDraft] = useState('');
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [listening, setListening] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -445,6 +461,16 @@ export function HertaDock() {
           </button>
           <button
             type="button"
+            onClick={() => setDevToolsOpen((v) => !v)}
+            title="Herta DevTools: Token Breakdown, Latency & Failover Trace"
+            aria-label="Toggle Herta DevTools"
+            aria-expanded={devToolsOpen}
+            className={`btn !px-2 !py-1 !text-[10px] cursor-pointer ${devToolsOpen ? 'chip-active' : '!text-slate-400'}`}
+          >
+            {'{ }'}
+          </button>
+          <button
+            type="button"
             onClick={handleNewChat}
             title="Start a new chat thread"
             aria-label="New Chat"
@@ -457,6 +483,85 @@ export function HertaDock() {
           </button>
         </div>
       </div>
+
+      {/* Collapsible Herta DevTools Token & Latency Inspector */}
+      {devToolsOpen && (
+        <div className="shrink-0 border-b border-cyan-500/25 bg-abyss/95 px-3 py-2.5 space-y-2 text-[10px] font-mono animate-in">
+          <div className="flex items-center justify-between gap-2">
+            <span className="hud-label !text-cyan-300">DevTools Inspector</span>
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400">
+                {activeProviderLabel} • <span className="text-cyan-200">{model}</span>
+              </span>
+              {turnTelemetry.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => hertaActions.clearTurnTelemetry()}
+                  className="text-slate-500 hover:text-rose-300 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-center">
+            <div className="p-1.5 rounded bg-void border border-slate-800">
+              <div className="text-[8px] text-slate-500">SYSTEM</div>
+              <div className="text-violet-200 font-bold">{detailedBreakdown.systemPromptTokens}</div>
+            </div>
+            <div className="p-1.5 rounded bg-void border border-slate-800">
+              <div className="text-[8px] text-slate-500">MEMORY</div>
+              <div className="text-emerald-200 font-bold">{detailedBreakdown.memoryTokens}</div>
+            </div>
+            <div className="p-1.5 rounded bg-void border border-slate-800">
+              <div className="text-[8px] text-slate-500">HISTORY</div>
+              <div className="text-cyan-200 font-bold">{detailedBreakdown.chatHistoryTokens}</div>
+            </div>
+            <div className="p-1.5 rounded bg-void border border-slate-800">
+              <div className="text-[8px] text-slate-500">TOOLS</div>
+              <div className="text-amber-200 font-bold">{detailedBreakdown.toolResultTokens}</div>
+            </div>
+            <div className="p-1.5 rounded bg-void border border-slate-800">
+              <div className="text-[8px] text-slate-500">IMAGES</div>
+              <div className="text-rose-200 font-bold">{detailedBreakdown.imageTokens}</div>
+            </div>
+            <div className="p-1.5 rounded bg-void border border-cyan-500/35">
+              <div className="text-[8px] text-slate-400">TOTAL</div>
+              <div className="text-white font-bold">{detailedBreakdown.totalTokens}</div>
+            </div>
+          </div>
+
+          <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+            {turnTelemetry.length === 0 ? (
+              <div className="text-slate-500 py-1">Send a turn to inspect latency, rounds, and failover traces.</div>
+            ) : turnTelemetry.slice(0, 8).map((entry) => (
+              <div key={entry.id} className="p-1.5 rounded bg-void/90 border border-slate-800 space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={entry.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                    {entry.providerUsed}:{entry.modelUsed}
+                  </span>
+                  <span className="text-slate-300 shrink-0">
+                    {entry.latencyMs} ms • {entry.rounds}r
+                  </span>
+                </div>
+                {entry.failovers?.length > 0 && (
+                  <div className="text-amber-200 space-y-0.5">
+                    {entry.failovers.map((fo, i) => (
+                      <div key={i}>
+                        ↪ r{fo.round}: {fo.fromModel} → {fo.toModel} ({fo.status || fo.reason})
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!entry.ok && entry.error && (
+                  <div className="text-rose-300 truncate">{entry.error}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Chat History Selector & Drawer */}
       <div className="relative shrink-0 border-b border-slate-800/70 bg-void/55">
@@ -582,6 +687,33 @@ export function HertaDock() {
         </div>
       )}
 
+      {/* Zero-Trace Sandbox Banner */}
+      {sandboxActive && (
+        <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-dashed border-amber-400/70 flex items-center justify-between gap-2 text-[10px] font-mono text-amber-200 shrink-0">
+          <span>◌ SANDBOX — ZERO TRACE (NOT SAVED)</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const lastBot = [...messages].reverse().find((m) => m.role === 'herta' && !m.synthetic && m.text);
+                if (!lastBot) return vaultActions.toast('No reply to promote yet.', 'info');
+                vaultStore.setState({
+                  editingCurioId: null,
+                  forgeDraft: { title: 'Sandbox Insight', lore: lastBot.text },
+                  centerTab: 'forge',
+                });
+              }}
+              className="text-cyan-300 hover:underline cursor-pointer"
+            >
+              Promote
+            </button>
+            <button type="button" onClick={() => sandboxActions.exitSandbox()} className="text-amber-300 hover:text-white cursor-pointer">
+              Exit
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Message Feed */}
       <div ref={feedRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
         {messages.map((m) => <MessageBubble key={m.id} msg={m} />)}
@@ -590,6 +722,20 @@ export function HertaDock() {
       {/* Quick Chips + Input */}
       <div className="p-3 border-t border-slate-800/80 space-y-2 shrink-0 bg-void/45">
         <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            disabled={isStreaming}
+            onClick={() => hertaActions.toggleBreakMyModel()}
+            aria-pressed={breakMyModel}
+            title="Reverse Feynman adversarial mode: hunt hidden assumptions, edge cases, counterexamples & broken causal steps"
+            className={`px-2 py-1 rounded-lg border text-[10px] font-mono transition-colors cursor-pointer disabled:opacity-40 ${
+              breakMyModel
+                ? 'bg-rose-500/20 border-rose-400/70 text-rose-100'
+                : 'bg-abyss border-violet-500/25 hover:border-rose-400/55 text-slate-300 hover:text-rose-200'
+            }`}
+          >
+            🧪 Break My Model{breakMyModel ? ' ON' : ''}
+          </button>
           {QUICK_CHIPS.map((c) => (
             <button
               key={c.label}

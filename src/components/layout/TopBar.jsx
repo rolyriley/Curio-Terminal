@@ -3,7 +3,17 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, formatMMSS } from '../../store/timerStore.js';
 import { inboxStore } from '../../store/inboxStore.js';
-import { settingsStore, updateSettings, hasAnyConfiguredProvider } from '../../services/settings.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
+import { offlineQueueStore, offlineQueue } from '../../services/offlineQueue.js';
+import { mqttStore, mqttActions } from '../../store/mqttStore.js';
+import { HARDWARE_ESTOP_DISCLAIMER } from '../../lib/hardwareSafety.js';
+import {
+  settingsStore,
+  updateSettings,
+  hasAnyConfiguredProvider,
+  toggleLocalLabMode,
+  setWorkspacePreset,
+} from '../../services/settings.js';
 import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
 const SYNC_DOTS = {
@@ -13,13 +23,26 @@ const SYNC_DOTS = {
   signedout: 'bg-slate-500',
   local: 'bg-amber-400',
   error: 'bg-rose-400',
+  offline: 'bg-rose-400',
 };
+
+const PRESET_OPTIONS = [
+  { id: 'exam', label: 'Exam' },
+  { id: 'workbench', label: 'Bench' },
+  { id: 'commute', label: 'Commute' },
+];
 
 export function TopBar() {
   const profile = useStore(vaultStore, (s) => s.profile);
   const syncStatus = useStore(vaultStore, (s) => s.syncStatus);
+  const centerTab = useStore(vaultStore, (s) => s.centerTab);
+  const offlineState = useStore(offlineQueueStore);
   const curios = useStore(vaultStore, (s) => s.curios);
   const pendingInbox = useStore(inboxStore, (s) => s.items.filter((it) => it.status === 'pending').length);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const mqttHalted = useStore(mqttStore, (s) => s.halted);
+  const mqttStatus = useStore(mqttStore, (s) => s.status);
+  const mqttArmed = useStore(mqttStore, (s) => s.armed);
   const timer = useStore(timerStore, (s) => ({
     mode: s.mode,
     remainingSec: s.remainingSec,
@@ -28,6 +51,8 @@ export function TopBar() {
     examTotalQuestions: s.examTotalQuestions,
   }));
   const hasAnyKey = useStore(settingsStore, (s) => hasAnyConfiguredProvider(s));
+  const localLabEnabled = useStore(settingsStore, (s) => Boolean(s.localLab?.enabled));
+  const workspacePreset = useStore(settingsStore, (s) => s.workspacePreset || 'workbench');
   const ui = useStore(settingsStore, (s) => s.ui);
 
   const lvl = getLevelFromXP(profile.xp);
@@ -36,9 +61,51 @@ export function TopBar() {
   const repaired = drillable.filter((c) => c.status === 'repaired').length;
   const integrityPct = drillable.length > 0 ? Math.round((repaired / drillable.length) * 100) : null;
 
+  const pillDot = offlineState.syncing
+    ? SYNC_DOTS.syncing
+    : !offlineState.online
+      ? SYNC_DOTS.offline
+      : offlineState.pendingCount > 0
+        ? 'bg-amber-400'
+        : (SYNC_DOTS[syncStatus.key] || 'bg-slate-400');
+  const pillLabel = offlineState.syncing
+    ? 'Syncing…'
+    : !offlineState.online
+      ? `Offline${offlineState.pendingCount > 0 ? ` · ${offlineState.pendingCount} queued` : ''}`
+      : offlineState.pendingCount > 0
+        ? `Queued · ${offlineState.pendingCount}`
+        : syncStatus.label;
+
+  const showHalt = workspacePreset !== 'exam' || mqttStatus === 'connected' || mqttArmed || mqttHalted;
+
+  const handleToggleLocalLab = () => {
+    const nextEnabled = !localLabEnabled;
+    if (mqttStatus === 'connected' || mqttStatus === 'connecting') {
+      mqttActions.disconnect();
+    }
+    const nextSettings = toggleLocalLabMode(nextEnabled);
+    vaultActions.toast(
+      nextEnabled
+        ? `Local Lab Mode ON → ${nextSettings.localLab.llmModel} & ${nextSettings.localLab.mqttUrl}`
+        : 'Local Lab Mode OFF — restored cloud MQTT & LLM endpoints.',
+      nextEnabled ? 'success' : 'info',
+    );
+  };
+
+  const handlePresetSwitch = (preset) => {
+    setWorkspacePreset(preset);
+    if (preset === 'exam' && (centerTab === 'lab' || centerTab === 'telemetry')) {
+      vaultActions.setCenterTab('repair');
+    } else if (preset === 'commute') {
+      updateSettings({ ui: { sidebarOpen: false } });
+    }
+  };
+
   return (
-    <header className="h-14 shrink-0 border-b border-violet-500/20 bg-void/90 backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30">
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className={`h-14 shrink-0 border-b backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30 ${
+      sandboxActive ? 'border-amber-400/60 bg-amber-950/20' : 'border-violet-500/20 bg-void/90'
+    }`}>
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={() => updateSettings({ ui: { sidebarOpen: !ui.sidebarOpen } })}
@@ -60,7 +127,7 @@ export function TopBar() {
           <div className="min-w-0 hidden sm:block">
             <div className="text-xs font-extrabold tracking-widest text-white leading-none flex items-center gap-1.5">
               <span>CURIO TERMINAL</span>
-              <span className="hidden md:inline text-[9px] font-mono px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/35">
+              <span className="hidden xl:inline text-[9px] font-mono px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/35">
                 HERTA-OS
               </span>
             </div>
@@ -70,8 +137,26 @@ export function TopBar() {
           </div>
         </div>
 
-        <div className="hidden lg:flex items-center gap-2 ml-2 pl-3 border-l border-slate-800/80">
-          <div className="w-24">
+        {/* 3-Way Workspace Preset Switcher */}
+        <div className="hidden md:flex items-center bg-abyss/90 rounded-lg p-0.5 border border-slate-800 ml-1 shrink-0 text-[10px] font-mono">
+          {PRESET_OPTIONS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => handlePresetSwitch(p.id)}
+              className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                workspacePreset === p.id
+                  ? 'bg-violet-500/25 text-white border border-violet-400/50'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="hidden 2xl:flex items-center gap-2 ml-2 pl-3 border-l border-slate-800/80">
+          <div className="w-20">
             <div className="flex justify-between text-[9px] font-mono text-slate-400 mb-0.5">
               <span>XP</span>
               <span className="text-violet-300">{xpIntoLevel}/100</span>
@@ -93,6 +178,56 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {showHalt && (
+          <button
+            type="button"
+            onClick={() => mqttActions.triggerEmergencyHalt('TopBar HALT button')}
+            title={`Software Emergency HALT (Shift+Esc). ${HARDWARE_ESTOP_DISCLAIMER}`}
+            className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] font-extrabold ${
+              mqttHalted
+                ? '!bg-rose-700 !border-rose-300 !text-white animate-pulse'
+                : '!bg-rose-600/85 hover:!bg-rose-500 !border-rose-400/70 !text-white'
+            }`}
+          >
+            {mqttHalted ? 'HALTED' : 'HALT'}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={handleToggleLocalLab}
+          title="1-Click Local Lab Mode (switch MQTT & LLM to Ubuntu/Tailscale endpoints)"
+          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] hidden sm:inline-flex ${
+            localLabEnabled
+              ? '!border-emerald-400/70 !bg-emerald-500/20 !text-emerald-200'
+              : '!text-slate-400'
+          }`}
+        >
+          <span>{localLabEnabled ? '● Local Lab' : '○ Local Lab'}</span>
+        </button>
+
+        {workspacePreset !== 'exam' && (
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal('parts-bin')}
+            title="Parts Bin & Salvage Inventory"
+            className="btn !px-2 !py-1.5 cursor-pointer !text-[10px] hidden lg:inline-flex"
+          >
+            <span>Parts</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => sandboxActions.toggleSandbox()}
+          title="Zero-Trace Sandbox (ephemeral RAM-only chat, scratchpad & graph nodes)"
+          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] ${
+            sandboxActive ? '!border-amber-400/75 !bg-amber-500/20 !text-amber-200' : '!text-slate-400'
+          }`}
+        >
+          <span>{sandboxActive ? '◉ Sandbox' : '◌ Sandbox'}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => vaultActions.setModal('command-palette')}
@@ -104,12 +239,15 @@ export function TopBar() {
 
         <button
           type="button"
-          onClick={() => vaultActions.setModal('account')}
-          title="Firebase Cloud Sync & Account"
+          onClick={() => {
+            if (offlineState.online && offlineState.pendingCount > 0) offlineQueue.flush();
+            else vaultActions.setModal('account');
+          }}
+          title={offlineState.pendingCount > 0 ? 'Click to retry queued offline sync writes' : 'Firebase Cloud Sync & Account'}
           className="btn !py-1.5 cursor-pointer"
         >
-          <span className={`w-2 h-2 rounded-full ${SYNC_DOTS[syncStatus.key] || 'bg-slate-400'}`} />
-          <span className="hidden sm:inline">{syncStatus.label}</span>
+          <span className={`w-2 h-2 rounded-full ${pillDot}`} />
+          <span className="hidden sm:inline">{pillLabel}</span>
         </button>
 
         <button

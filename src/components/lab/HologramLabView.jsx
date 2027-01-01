@@ -3,10 +3,12 @@ import { useStore } from '../../store/createStore.js';
 import { labStore, labActions } from '../../store/labStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
+import { replayStore } from '../../store/replayStore.js';
 import { updateSettings } from '../../services/settings.js';
 import { toModelRef } from '../../services/modelStorage.js';
 import { checkBuildEnvelope } from '../../lib/labGeometry.js';
 import { ThreeViewport } from './ThreeViewport.jsx';
+import { TelemetryReplayBar } from '../telemetry/TelemetryReplayBar.jsx';
 
 const formatBytes = (b) => {
   if (!b) return '0 B';
@@ -19,6 +21,14 @@ export function HologramLabView() {
   const activeModel = useStore(labStore, (s) => s.activeModel);
   const activeBuffer = useStore(labStore, (s) => s.activeBuffer);
   const loadSeq = useStore(labStore, (s) => s.loadSeq);
+  const compareModel = useStore(labStore, (s) => s.compareModel);
+  const compareBuffer = useStore(labStore, (s) => s.compareBuffer);
+  const compareLoadSeq = useStore(labStore, (s) => s.compareLoadSeq);
+  const rev1Visible = useStore(labStore, (s) => s.rev1Visible);
+  const rev2Visible = useStore(labStore, (s) => s.rev2Visible);
+  const rev1Opacity = useStore(labStore, (s) => s.rev1Opacity);
+  const rev2Opacity = useStore(labStore, (s) => s.rev2Opacity);
+  const replay = useStore(replayStore);
   const missing = useStore(labStore, (s) => s.missingModelPrompt);
   const savedModels = useStore(labStore, (s) => s.savedModels);
   const renderMode = useStore(labStore, (s) => s.renderMode);
@@ -45,8 +55,10 @@ export function HologramLabView() {
   const [sending, setSending] = useState(false);
   const [sendingTri, setSendingTri] = useState(false);
   const fileRef = useRef(null);
+  const compareFileRef = useRef(null);
   const reattachRef = useRef(null);
 
+  const activeReplayJoints = replay.active ? (replay.frames[replay.index]?.joints || null) : null;
   const meta = activeModel?.meta;
   const envelopeCheck = useMemo(
     () => (meta?.dimensions ? checkBuildEnvelope(meta.dimensions, buildEnvelope) : { fits: true, exceededAxes: [], overflow: { x: 0, y: 0, z: 0 } }),
@@ -150,7 +162,7 @@ export function HologramLabView() {
     }
   };
 
-  const showToolsBar = clipEnabled || envelopeVisible || measureMode || measureResult;
+  const showToolsBar = clipEnabled || envelopeVisible || measureMode || measureResult || Boolean(compareModel);
 
   return (
     <div
@@ -188,6 +200,13 @@ export function HologramLabView() {
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => fileRef.current?.click()} className="btn !py-1 !text-[10px] cursor-pointer">Upload .STL/.GLB</button>
+          <button
+            type="button"
+            onClick={() => compareFileRef.current?.click()}
+            className={`btn !py-1 !text-[10px] cursor-pointer ${compareModel ? '!border-rose-400/60 !text-rose-200 !bg-rose-500/15' : ''}`}
+          >
+            {compareModel ? 'Replace Rev 2' : 'Compare Rev'}
+          </button>
           <button type="button" onClick={() => labActions.loadCalibrationSample()} className="btn !py-1 !text-[10px] cursor-pointer">Load Sample</button>
           {activeModel && curios.length > 0 && (
             <div className="flex items-center gap-1">
@@ -219,12 +238,47 @@ export function HologramLabView() {
             {sending ? 'Capturing...' : 'Send View to Herta'}
           </button>
           <input ref={fileRef} type="file" accept=".stl,.glb,.gltf" className="hidden" onChange={(e) => { labActions.loadFile(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={compareFileRef} type="file" accept=".stl,.glb,.gltf" className="hidden" onChange={(e) => { labActions.loadCompareFile(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
       </div>
 
       {/* Engineering Tools Secondary Bar */}
       {showToolsBar && (
         <div className="shrink-0 z-10 px-3 py-2 border-b border-slate-800/80 bg-void/90 flex flex-wrap items-center gap-3 text-[10px] font-mono">
+          {compareModel && (
+            <div className="flex flex-wrap items-center gap-2 pr-3 border-r border-slate-800">
+              <span className="text-rose-300 font-bold uppercase">Diff</span>
+              <button type="button" onClick={() => labActions.toggleRev1Visible()} className={`px-1.5 py-0.5 rounded border cursor-pointer ${rev1Visible ? 'bg-rose-500/20 border-rose-400/60 text-rose-200' : 'bg-abyss border-slate-800 text-slate-500'}`}>
+                Rev 1 (wire)
+              </button>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={rev1Opacity}
+                onChange={(e) => labActions.setRev1Opacity(e.target.value)}
+                aria-label="Rev 1 opacity"
+                className="w-16 accent-rose-400 cursor-pointer"
+              />
+              <button type="button" onClick={() => labActions.toggleRev2Visible()} className={`px-1.5 py-0.5 rounded border cursor-pointer ${rev2Visible ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200' : 'bg-abyss border-slate-800 text-slate-500'}`}>
+                Rev 2 ({compareModel.name.slice(0, 14)})
+              </button>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={rev2Opacity}
+                onChange={(e) => labActions.setRev2Opacity(e.target.value)}
+                aria-label="Rev 2 opacity"
+                className="w-16 accent-cyan-400 cursor-pointer"
+              />
+              <button type="button" onClick={() => labActions.clearCompare()} className="btn !px-1.5 !py-0.5 !text-[10px] cursor-pointer">
+                Clear Diff
+              </button>
+            </div>
+          )}
           {clipEnabled && (
             <div className="flex flex-wrap items-center gap-1.5 pr-3 border-r border-slate-800">
               <span className="text-cyan-300 font-bold uppercase">Section</span>
@@ -345,11 +399,19 @@ export function HologramLabView() {
 
       {/* Viewport */}
       <div className="relative flex-1 min-h-0">
-        {activeModel && activeBuffer ? (
+        {(activeModel && activeBuffer) || replay.active ? (
           <ThreeViewport
             model={activeModel}
             buffer={activeBuffer}
             loadSeq={loadSeq}
+            compareModel={compareModel}
+            compareBuffer={compareBuffer}
+            compareLoadSeq={compareLoadSeq}
+            rev1Visible={rev1Visible}
+            rev2Visible={rev2Visible}
+            rev1Opacity={rev1Opacity}
+            rev2Opacity={rev2Opacity}
+            replayJoints={activeReplayJoints}
             renderMode={renderMode}
             autoRotate={autoRotate}
             gridVisible={gridVisible}
@@ -373,7 +435,7 @@ export function HologramLabView() {
                 <span className="hud-label text-cyan-300">Holographic Engineering Lab</span>
                 <h2 className="text-lg font-extrabold text-white">Drop CAD Mesh (.STL / .GLB / .GLTF)</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Fusion 360 exports load strictly in your browser (IndexedDB). Inspect cross-sections, print-bed build volume, 2-point measurements, and send tri-view snapshots to Herta for DFM critique.
+                  Fusion 360 exports load strictly in your browser (IndexedDB). Inspect cross-sections, revision diffs, print-bed build volume, 2-point measurements, Black-Box CSV replays, and send tri-view snapshots to Herta for DFM critique.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
@@ -422,6 +484,11 @@ export function HologramLabView() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Black-Box Telemetry Replay Scrubber */}
+      <div className="shrink-0 px-3 py-2 border-t border-slate-800/80 bg-abyss/90">
+        <TelemetryReplayBar />
       </div>
 
       {/* Saved Local Models Strip */}

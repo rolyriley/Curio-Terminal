@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { COLOR_KEYS, RARITIES, TEMPLATES } from '../../lib/constants.js';
+import { EQUATION_PRESETS, normalizeEquationConfig } from '../../lib/safeMathParser.js';
 import { SymbolBar } from '../common/SymbolBar.jsx';
+import { EquationSandbox } from '../common/EquationSandbox.jsx';
 
 export function ForgeView({ savedModels = [] }) {
   const sectors = useStore(vaultStore, (s) => s.sectors);
@@ -21,6 +23,8 @@ export function ForgeView({ savedModels = [] }) {
   const [drillable, setDrillable] = useState(true);
   const [linkedIds, setLinkedIds] = useState([]);
   const [modelRef, setModelRef] = useState(null);
+  const [eqOpen, setEqOpen] = useState(false);
+  const [eqConfig, setEqConfig] = useState(null);
   const [showInlineSec, setShowInlineSec] = useState(false);
   const [newSecName, setNewSecName] = useState('');
   const [newSecIcon, setNewSecIcon] = useState('◈');
@@ -44,6 +48,8 @@ export function ForgeView({ savedModels = [] }) {
         setDrillable(c.drillable !== false);
         setLinkedIds([...(c.linkedIds || [])]);
         setModelRef(c.modelRef || null);
+        setEqConfig(c.equationConfig || null);
+        setEqOpen(Boolean(c.equationConfig));
       }
       return;
     }
@@ -59,6 +65,8 @@ export function ForgeView({ savedModels = [] }) {
     setTagsText('');
     setLinkedIds([]);
     setModelRef(null);
+    setEqConfig(null);
+    setEqOpen(false);
     if (sectors.length === 0) setShowInlineSec(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingId, forgeDraft]);
@@ -91,14 +99,37 @@ export function ForgeView({ savedModels = [] }) {
     vaultActions.toast(`Added Sector "${sec.name}".`, 'success');
   };
 
+  const updateEqParam = (idx, patch) => {
+    setEqConfig((prev) => {
+      if (!prev) return prev;
+      const params = prev.params.map((p, i) => (i === idx ? { ...p, ...patch } : p));
+      return { ...prev, params };
+    });
+  };
+
+  const addEqParam = () => {
+    setEqConfig((prev) => {
+      const base = prev || { expression: 'm * x', dependentVar: 'y', independentVar: 'x', params: [] };
+      return {
+        ...base,
+        params: [...base.params, { name: `p${base.params.length + 1}`, min: 0, max: 10, step: 0.5, default: 1, unit: '' }],
+      };
+    });
+  };
+
+  const removeEqParam = (idx) => {
+    setEqConfig((prev) => (prev ? { ...prev, params: prev.params.filter((_, i) => i !== idx) } : prev));
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!title.trim() || !lore.trim() || !examSpec.trim()) return;
     const tags = tagsText.split(',').map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean);
+    const equationConfig = eqConfig?.expression?.trim() ? normalizeEquationConfig(eqConfig) : null;
     if (editingId) {
       vaultActions.updateCurio(editingId, {
         title: title.trim(), sectorId, template, rarity, lore: lore.trim(),
-        examSpec: examSpec.trim(), negativeTrap: negativeTrap.trim(), tags, drillable, linkedIds, modelRef,
+        examSpec: examSpec.trim(), negativeTrap: negativeTrap.trim(), tags, drillable, linkedIds, modelRef, equationConfig,
       });
       vaultActions.toast(`Updated "${title.trim()}".`, 'success');
       vaultActions.cancelForgeEdit();
@@ -106,9 +137,9 @@ export function ForgeView({ savedModels = [] }) {
       return;
     }
     vaultActions.forgeCurio({
-      title, sectorId, template, rarity, lore, examSpec, negativeTrap, tags, drillable, linkedIds, modelRef,
+      title, sectorId, template, rarity, lore, examSpec, negativeTrap, tags, drillable, linkedIds, modelRef, equationConfig,
     });
-    setTitle(''); setLore(''); setExamSpec(''); setNegativeTrap(''); setTagsText(''); setLinkedIds([]); setModelRef(null);
+    setTitle(''); setLore(''); setExamSpec(''); setNegativeTrap(''); setTagsText(''); setLinkedIds([]); setModelRef(null); setEqConfig(null); setEqOpen(false);
   };
 
   const others = curios.filter((c) => c.id !== editingId);
@@ -196,6 +227,121 @@ export function ForgeView({ savedModels = [] }) {
         <div>
           <label className="hud-label !text-rose-300 block mb-1">{tpl.trapLabel}</label>
           <textarea data-field="trap" rows={2} value={negativeTrap} onFocus={(e) => { activeInputRef.current = e.target; }} onChange={(e) => setNegativeTrap(e.target.value)} placeholder={tpl.trapPlaceholder} className="input-hud" />
+        </div>
+
+        {/* Optional Interactive Equation Sandbox */}
+        <div className="rounded-xl bg-void/60 border border-slate-800 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setEqOpen((v) => !v)}
+              className="text-xs font-mono text-cyan-300 hover:text-cyan-200 cursor-pointer flex items-center gap-1.5"
+            >
+              <span>{eqOpen ? '▾' : '▸'}</span>
+              <span>Interactive Equation Sandbox (optional)</span>
+              {eqConfig?.expression && <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 border border-cyan-500/35 text-[9px]">attached</span>}
+            </button>
+            {eqConfig && (
+              <button
+                type="button"
+                onClick={() => setEqConfig(null)}
+                className="text-[10px] font-mono text-rose-300 hover:underline cursor-pointer"
+              >
+                Remove Equation
+              </button>
+            )}
+          </div>
+
+          {eqOpen && (
+            <div className="space-y-2.5 animate-in">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-mono text-slate-400">Presets:</span>
+                {EQUATION_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setEqConfig({
+                      expression: p.expression,
+                      dependentVar: p.dependentVar,
+                      independentVar: p.independentVar,
+                      params: p.params.map((x) => ({ ...x })),
+                    })}
+                    className="px-2 py-0.5 rounded bg-abyss border border-slate-700 hover:border-cyan-400/50 text-[10px] font-mono text-slate-200 cursor-pointer"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2">
+                  <label className="hud-label block mb-1">Expression (zero-eval safe math)</label>
+                  <input
+                    value={eqConfig?.expression || ''}
+                    onChange={(e) => setEqConfig((prev) => ({
+                      expression: e.target.value,
+                      dependentVar: prev?.dependentVar || 'y',
+                      independentVar: prev?.independentVar || prev?.params?.[0]?.name || 'x',
+                      params: prev?.params || [],
+                    }))}
+                    placeholder="e.g. m * v^2 / r or A * sin(omega * t)"
+                    className="input-hud font-mono text-xs !py-1.5"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="hud-label block mb-1">Output</label>
+                    <input
+                      value={eqConfig?.dependentVar || ''}
+                      onChange={(e) => setEqConfig((prev) => ({
+                        expression: prev?.expression || '',
+                        dependentVar: e.target.value,
+                        independentVar: prev?.independentVar || 'x',
+                        params: prev?.params || [],
+                      }))}
+                      placeholder="F"
+                      className="input-hud font-mono text-xs !py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="hud-label block mb-1">X-axis</label>
+                    <input
+                      value={eqConfig?.independentVar || ''}
+                      onChange={(e) => setEqConfig((prev) => ({
+                        expression: prev?.expression || '',
+                        dependentVar: prev?.dependentVar || 'y',
+                        independentVar: e.target.value,
+                        params: prev?.params || [],
+                      }))}
+                      placeholder="v"
+                      className="input-hud font-mono text-xs !py-1.5"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="hud-label">Parameters</span>
+                  <button type="button" onClick={addEqParam} className="text-[10px] font-mono text-cyan-300 hover:underline cursor-pointer">+ Add Param</button>
+                </div>
+                {(eqConfig?.params || []).map((p, idx) => (
+                  <div key={idx} className="grid grid-cols-6 gap-1.5 items-center text-[10px] font-mono">
+                    <input value={p.name} onChange={(e) => updateEqParam(idx, { name: e.target.value })} placeholder="var" className="input-hud !py-1 !px-1.5 !text-[10px]" />
+                    <input type="number" step="any" value={p.min} onChange={(e) => updateEqParam(idx, { min: Number(e.target.value) })} placeholder="min" className="input-hud !py-1 !px-1.5 !text-[10px]" />
+                    <input type="number" step="any" value={p.max} onChange={(e) => updateEqParam(idx, { max: Number(e.target.value) })} placeholder="max" className="input-hud !py-1 !px-1.5 !text-[10px]" />
+                    <input type="number" step="any" value={p.default} onChange={(e) => updateEqParam(idx, { default: Number(e.target.value) })} placeholder="def" className="input-hud !py-1 !px-1.5 !text-[10px]" />
+                    <input value={p.unit} onChange={(e) => updateEqParam(idx, { unit: e.target.value })} placeholder="unit" className="input-hud !py-1 !px-1.5 !text-[10px]" />
+                    <button type="button" onClick={() => removeEqParam(idx)} className="btn btn-danger !py-1 !px-1.5 !text-[10px] cursor-pointer">✕</button>
+                  </div>
+                ))}
+              </div>
+
+              {eqConfig?.expression?.trim() && eqConfig.params?.length > 0 && (
+                <EquationSandbox config={eqConfig} compact />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

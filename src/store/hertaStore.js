@@ -6,6 +6,7 @@
 import { createStore } from './createStore.js';
 import { vaultStore, vaultActions } from './vaultStore.js';
 import { memoryStore } from './memoryStore.js';
+import { sandboxStore, sandboxActions } from './sandboxStore.js';
 import {
   settingsStore,
   updateSettings,
@@ -26,6 +27,8 @@ import {
   sortChatsByUpdatedDesc,
 } from '../services/herta/chatModel.js';
 import { normalizeImageUrls, buildMultimodalUserInput, MAX_IMAGES_PER_MESSAGE } from '../lib/imageAttach.js';
+import { buildSynthesisChallengePrompt } from '../lib/graphIntel.js';
+import { estimateDetailedTokenBreakdown } from '../lib/contextWeight.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
 
@@ -43,6 +46,8 @@ export const hertaStore = createStore({
   stagedAttachments: [],
   isStreaming: false,
   isCompressing: false,
+  breakMyModel: false,
+  turnTelemetry: [],
   syncMode: 'local',
 });
 
@@ -266,7 +271,19 @@ export const hertaActions = {
     hertaStore.setState({ stagedAttachments: [] });
   },
 
-  async sendMessage(rawText, { imageDataUrl = null, images = [], metadataText = null } = {}) {
+  toggleBreakMyModel() {
+    hertaStore.setState((s) => ({ breakMyModel: !s.breakMyModel }));
+  },
+
+  setBreakMyModel(val) {
+    hertaStore.setState({ breakMyModel: Boolean(val) });
+  },
+
+  clearTurnTelemetry() {
+    hertaStore.setState({ turnTelemetry: [] });
+  },
+
+  async sendMessage(rawText, { imageDataUrl = null, images = [], metadataText = null, breakMyModelOverride = null } = {}) {
     const text = String(rawText || '').trim();
     const imageUrls = normalizeImageUrls({ imageDataUrl, images });
     if (!text && imageUrls.length === 0) return;
@@ -276,36 +293,43 @@ export const hertaActions = {
     const activeModelId = settings.geminiModel || DEFAULT_GEMINI_MODEL;
     const activeProvider = inferProviderForModel(activeModelId, settings);
     const now = Date.now();
+    const isSandbox = sandboxStore.getState().active;
+    const effectiveBreakMyModel = breakMyModelOverride !== null
+      ? Boolean(breakMyModelOverride)
+      : Boolean(hertaStore.getState().breakMyModel);
 
     const curBefore = hertaStore.getState();
-    let chatId = curBefore.activeChatId;
-    let thread = chatId ? curBefore.chats.find((c) => c.id === chatId) : null;
-    const priorMessages = curBefore.messages.filter((m) => !m.synthetic);
+    let chatId = isSandbox ? '__sandbox__' : curBefore.activeChatId;
+    let thread = (!isSandbox && chatId) ? curBefore.chats.find((c) => c.id === chatId) : null;
+    const sourceMessages = isSandbox ? sandboxStore.getState().messages : curBefore.messages;
+    const priorMessages = sourceMessages.filter((m) => !m.synthetic);
     let createdThread = false;
 
-    if (!chatId || !thread) {
-      chatId = uid('chat');
-      createdThread = true;
-      thread = {
-        id: chatId,
-        title: generateChatTitle(text, { hadImage: imageUrls.length > 0 }),
-        createdAt: now,
-        updatedAt: now,
-        model: activeModelId,
-        messageCount: 0,
-      };
-      upsertLocalThread(thread);
-      chatStorage.setActiveChatId(chatId);
-      chatStorage.saveThread(thread);
-    } else if (thread.title === DEFAULT_CHAT_TITLE && priorMessages.length === 0) {
-      thread = {
-        ...thread,
-        title: generateChatTitle(text, { hadImage: imageUrls.length > 0 }),
-        updatedAt: now,
-        model: activeModelId,
-      };
-      upsertLocalThread(thread);
-      chatStorage.saveThread(thread);
+    if (!isSandbox) {
+      if (!chatId || !thread) {
+        chatId = uid('chat');
+        createdThread = true;
+        thread = {
+          id: chatId,
+          title: generateChatTitle(text, { hadImage: imageUrls.length > 0 }),
+          createdAt: now,
+          updatedAt: now,
+          model: activeModelId,
+          messageCount: 0,
+        };
+        upsertLocalThread(thread);
+        chatStorage.setActiveChatId(chatId);
+        chatStorage.saveThread(thread);
+      } else if (thread.title === DEFAULT_CHAT_TITLE && priorMessages.length === 0) {
+        thread = {
+          ...thread,
+          title: generateChatTitle(text, { hadImage: imageUrls.length > 0 }),
+          updatedAt: now,
+          model: activeModelId,
+        };
+        upsertLocalThread(thread);
+        chatStorage.saveThread(thread);
+      }
     }
 
     const userMsg = {
@@ -338,45 +362,62 @@ export const hertaActions = {
     };
     streamingMsgIds.add(botId);
 
-    const updatedThreadAfterUser = {
-      ...thread,
-      model: activeModelId,
-      updatedAt: now,
-      messageCount: priorMessages.length + 1,
+    const updatedThreadAfterUser = (!isSandbox && thread)
+      ? {
+        ...thread,
+        model: activeModelId,
+        updatedAt: now,
+        messageCount: priorMessages.length + 1,
+      }
+      : null;
+
+    if (isSandbox) {
+      sandboxActions.setMessages((prev) => [...prev.filter((m) => !m.synthetic), userMsg, botMsg]);
+      hertaStore.setState({ isStreaming: true });
+    } else {
+      upsertLocalThread(updatedThreadAfterUser);
+      chatStorage.saveThread(updatedThreadAfterUser);
+      chatStorage.saveMessage(chatId, userMsg);
+
+      hertaStore.setState((s) => ({
+        activeChatId: chatId,
+        messages: [...s.messages.filter((m) => !m.synthetic), userMsg, botMsg],
+        isStreaming: true,
+      }));
+
+      if (createdThread) subscribeMessagesForChat(chatId);
+    }
+
+    const patchBot = (updater) => {
+      if (isSandbox) {
+        sandboxActions.setMessages((prev) => prev.map((m) => (m.id === botId ? updater(m) : m)));
+      } else {
+        hertaStore.setState((s) => ({
+          messages: s.messages.map((m) => (m.id === botId ? updater(m) : m)),
+        }));
+      }
     };
-    upsertLocalThread(updatedThreadAfterUser);
-    chatStorage.saveThread(updatedThreadAfterUser);
-    chatStorage.saveMessage(chatId, userMsg);
 
-    hertaStore.setState((s) => ({
-      activeChatId: chatId,
-      messages: [...s.messages.filter((m) => !m.synthetic), userMsg, botMsg],
-      isStreaming: true,
-    }));
-
-    if (createdThread) subscribeMessagesForChat(chatId);
+    const getBotMsg = () => {
+      const list = isSandbox ? sandboxStore.getState().messages : hertaStore.getState().messages;
+      return list.find((m) => m.id === botId);
+    };
 
     if (!isProviderConfigured(activeProvider, settings)) {
       const providerLabel = PROVIDER_META[activeProvider]?.label || activeProvider;
       streamingMsgIds.delete(botId);
-      hertaStore.setState((s) => ({
-        isStreaming: false,
-        messages: s.messages.map((m) =>
-          m.id === botId
-            ? {
-              ...m,
-              streaming: false,
-              error: `Missing API key for ${providerLabel} (${activeModelId}). Open Settings → Herta AI (BYOK) to add your key or switch providers.`,
-            }
-            : m,
-        ),
+      patchBot((m) => ({
+        ...m,
+        streaming: false,
+        error: `Missing API key for ${providerLabel} (${activeModelId}). Open Settings → Herta AI (BYOK) to add your key or switch providers.`,
       }));
+      hertaStore.setState({ isStreaming: false });
       return;
     }
 
     const newTurnContent = buildMultimodalUserInput({ text, metadataText, imageUrls });
-    const cached = interactionByChat.get(chatId);
-    const hasValidChain = activeProvider === 'gemini' && cached && cached.model === activeModelId && cached.id;
+    const cached = isSandbox ? null : interactionByChat.get(chatId);
+    const hasValidChain = !isSandbox && activeProvider === 'gemini' && cached && cached.model === activeModelId && cached.id;
     const prevId = hasValidChain ? cached.id : null;
 
     const vs = vaultStore.getState();
@@ -393,19 +434,21 @@ export const hertaActions = {
       activeModel: bridges.getActiveModelMeta?.() || null,
       mqttSummary: bridges.getMqttSummary?.() || null,
       userMemories: ms.items,
-      autoLearnEnabled: ms.autoLearnEnabled,
+      autoLearnEnabled: isSandbox ? false : ms.autoLearnEnabled,
+      breakMyModel: effectiveBreakMyModel,
+      sandboxActive: isSandbox,
     });
 
+    const tokenBreakdown = estimateDetailedTokenBreakdown({
+      systemInstruction,
+      messages: [...priorMessages, userMsg],
+    });
+    const turnStartedAt = Date.now();
     activeAbort = new AbortController();
-    const patchBot = (updater) => {
-      hertaStore.setState((s) => ({
-        messages: s.messages.map((m) => (m.id === botId ? updater(m) : m)),
-      }));
-    };
     let committedText = '';
 
     try {
-      const { modelUsed, interactionId } = await runHertaTurn({
+      const { modelUsed, providerUsed, interactionId, failovers, telemetry } = await runHertaTurn({
         settings,
         primaryModel: activeModelId,
         priorMessages,
@@ -427,7 +470,7 @@ export const hertaActions = {
           }
         },
         onToolStart: (tc) => {
-          committedText = hertaStore.getState().messages.find((m) => m.id === botId)?.text || committedText;
+          committedText = getBotMsg()?.text || committedText;
           patchBot((m) => ({
             ...m,
             toolCalls: [...m.toolCalls, { ...tc, status: 'running', response: null }],
@@ -468,33 +511,157 @@ export const hertaActions = {
       }));
       streamingMsgIds.delete(botId);
 
-      const finalBot = hertaStore.getState().messages.find((m) => m.id === botId);
-      if (interactionId) {
-        interactionByChat.set(chatId, { id: interactionId, model: resolvedModel });
-      } else {
-        interactionByChat.delete(chatId);
-      }
-      if (finalBot && (finalBot.text || finalBot.toolCalls.length > 0 || finalBot.hadImage)) {
-        chatStorage.saveMessage(chatId, finalBot);
-        const finalThread = {
-          ...(hertaStore.getState().chats.find((c) => c.id === chatId) || updatedThreadAfterUser),
-          updatedAt: finishedAt,
-          model: resolvedModel,
-          messageCount: priorMessages.length + 2,
-        };
-        upsertLocalThread(finalThread);
-        chatStorage.saveThread(finalThread);
+      const finalBot = getBotMsg();
+      if (!isSandbox) {
+        if (interactionId) {
+          interactionByChat.set(chatId, { id: interactionId, model: resolvedModel });
+        } else {
+          interactionByChat.delete(chatId);
+        }
+        if (finalBot && (finalBot.text || finalBot.toolCalls.length > 0 || finalBot.hadImage)) {
+          chatStorage.saveMessage(chatId, finalBot);
+          const finalThread = {
+            ...(hertaStore.getState().chats.find((c) => c.id === chatId) || updatedThreadAfterUser),
+            updatedAt: finishedAt,
+            model: resolvedModel,
+            messageCount: priorMessages.length + 2,
+          };
+          upsertLocalThread(finalThread);
+          chatStorage.saveThread(finalThread);
+        }
       }
 
-      hertaStore.setState({ isStreaming: false });
+      const finalTelemetryEntry = {
+        id: uid('tel'),
+        chatId,
+        ok: true,
+        latencyMs: telemetry?.latencyMs ?? Math.max(0, finishedAt - turnStartedAt),
+        rounds: telemetry?.rounds ?? 1,
+        requestedModel: telemetry?.requestedModel || activeModelId,
+        modelUsed: resolvedModel,
+        providerUsed: providerUsed || inferProviderForModel(resolvedModel, settings),
+        failovers: telemetry?.failovers || failovers || [],
+        attempts: telemetry?.attempts || [],
+        breakdown: estimateDetailedTokenBreakdown({
+          systemInstruction,
+          messages: [...priorMessages, userMsg, ...(finalBot ? [finalBot] : [])],
+        }),
+        ts: finishedAt,
+      };
+      hertaStore.setState((s) => ({
+        isStreaming: false,
+        turnTelemetry: [finalTelemetryEntry, ...(s.turnTelemetry || [])].slice(0, 25),
+      }));
       playSFX('message');
     } catch (err) {
+      const failedAt = Date.now();
       streamingMsgIds.delete(botId);
-      patchBot((m) => ({ ...m, streaming: false, error: err?.message || 'Request failed.' }));
-      hertaStore.setState({ isStreaming: false });
+      const errMsg = err?.message || 'Request failed.';
+      patchBot((m) => ({ ...m, streaming: false, error: errMsg }));
+      const failedEntry = {
+        id: uid('tel'),
+        chatId,
+        ok: false,
+        error: errMsg,
+        latencyMs: Math.max(0, failedAt - turnStartedAt),
+        rounds: 0,
+        requestedModel: activeModelId,
+        modelUsed: activeModelId,
+        providerUsed: activeProvider,
+        failovers: [],
+        attempts: [],
+        breakdown: tokenBreakdown,
+        ts: failedAt,
+      };
+      hertaStore.setState((s) => ({
+        isStreaming: false,
+        turnTelemetry: [failedEntry, ...(s.turnTelemetry || [])].slice(0, 25),
+      }));
     } finally {
       streamingMsgIds.delete(botId);
       activeAbort = null;
+    }
+  },
+
+  async runSynthesisChallenge(selectedCurios = []) {
+    if (!Array.isArray(selectedCurios) || selectedCurios.length < 2) {
+      vaultActions.toast('Select 2 or 3 Curio nodes to synthesize.', 'warn');
+      return null;
+    }
+    const settings = settingsStore.getState();
+    const activeModelId = settings.geminiModel || DEFAULT_GEMINI_MODEL;
+    const activeProvider = inferProviderForModel(activeModelId, settings);
+    if (!isProviderConfigured(activeProvider, settings)) {
+      vaultActions.toast(`Configure an API key for ${PROVIDER_META[activeProvider]?.label || activeProvider} first.`, 'warn');
+      return null;
+    }
+    const vs = vaultStore.getState();
+    const prompt = buildSynthesisChallengePrompt(selectedCurios, vs.sectors);
+    const challengeId = uid('syn');
+    const title = `Boss Fight: ${selectedCurios.map((c) => c.title).join(' × ').slice(0, 64)}`;
+    sandboxActions.setSynthesisChallenge({
+      id: challengeId,
+      title,
+      sourceCurioIds: selectedCurios.map((c) => c.id),
+      sourceTitles: selectedCurios.map((c) => c.title),
+      responseText: '',
+      loading: true,
+      error: null,
+      createdAt: Date.now(),
+    });
+
+    let text = '';
+    try {
+      await runHertaTurn({
+        settings,
+        primaryModel: activeModelId,
+        priorMessages: [],
+        newTurnInput: [{ type: 'text', text: prompt }],
+        systemInstruction: buildHertaSystemPrompt({
+          sectors: vs.sectors,
+          curios: vs.curios,
+          sandboxActive: true,
+        }),
+        tools: [],
+        bridges,
+        onTextDelta: (d) => {
+          text += d;
+          sandboxActions.setSynthesisChallenge({
+            id: challengeId,
+            title,
+            sourceCurioIds: selectedCurios.map((c) => c.id),
+            sourceTitles: selectedCurios.map((c) => c.title),
+            responseText: text,
+            loading: true,
+            error: null,
+            createdAt: Date.now(),
+          });
+        },
+        onRoundReset: () => { text = ''; },
+      });
+      sandboxActions.setSynthesisChallenge({
+        id: challengeId,
+        title,
+        sourceCurioIds: selectedCurios.map((c) => c.id),
+        sourceTitles: selectedCurios.map((c) => c.title),
+        responseText: text.trim() || 'No challenge generated.',
+        loading: false,
+        error: null,
+        createdAt: Date.now(),
+      });
+      return text;
+    } catch (err) {
+      sandboxActions.setSynthesisChallenge({
+        id: challengeId,
+        title,
+        sourceCurioIds: selectedCurios.map((c) => c.id),
+        sourceTitles: selectedCurios.map((c) => c.title),
+        responseText: text,
+        loading: false,
+        error: err?.message || 'Synthesis failed.',
+        createdAt: Date.now(),
+      });
+      return null;
     }
   },
 

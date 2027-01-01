@@ -24,6 +24,9 @@ import {
 } from './herta/chatModel.js';
 import { normalizeMemoryDoc } from './herta/memoryModel.js';
 import { normalizeInboxItem, toFirestoreInboxItem, sortInboxItems } from './inbox/inboxModel.js';
+import { normalizeConceptDiff, toFirestoreConceptDiff, sortConceptDiffs } from './diff/diffModel.js';
+import { normalizeInventoryItem, toFirestoreInventoryItem, sortInventoryItems } from './inventory/inventoryModel.js';
+import { offlineQueue, isLikelyNetworkError } from './offlineQueue.js';
 
 let fbAuth = null;
 let fbDb = null;
@@ -88,9 +91,30 @@ async function clearCollection(name) {
   await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
 }
 
+const isBrowserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
 const safe = (label, fn) => async (...args) => {
   if (!ready()) return;
   try { await fn(...args); } catch (err) { console.error(`${label} failed:`, err); }
+};
+
+const safeQueued = (label, entity, op, getEntityId, getPayload, fn) => async (...args) => {
+  if (!ready()) return;
+  const entityId = getEntityId(...args);
+  if (!entityId) return;
+  if (isBrowserOffline()) {
+    await offlineQueue.enqueue({ op, entity, entityId, payload: getPayload(...args) });
+    return;
+  }
+  try {
+    await fn(...args);
+  } catch (err) {
+    if (isLikelyNetworkError(err)) {
+      await offlineQueue.enqueue({ op, entity, entityId, payload: getPayload(...args) });
+    } else {
+      console.error(`${label} failed:`, err);
+    }
+  }
 };
 
 export const CloudSync = {
@@ -105,10 +129,10 @@ export const CloudSync = {
     return () => authSubscribers.delete(fn);
   },
 
-  saveSector: safe('Save sector', (s) => s?.id && setDoc(userDoc('sectors', s.id), toFirestoreSector(s))),
-  deleteSector: safe('Delete sector', (id) => id && deleteDoc(userDoc('sectors', id))),
-  saveCurio: safe('Save curio', (c) => c?.id && setDoc(userDoc('curios', c.id), toFirestoreCurio(c))),
-  deleteCurio: safe('Delete curio', (id) => id && deleteDoc(userDoc('curios', id))),
+  saveSector: safeQueued('Save sector', 'sectors', 'save', (s) => s?.id, (s) => s, (s) => s?.id && setDoc(userDoc('sectors', s.id), toFirestoreSector(s))),
+  deleteSector: safeQueued('Delete sector', 'sectors', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('sectors', id))),
+  saveCurio: safeQueued('Save curio', 'curios', 'save', (c) => c?.id, (c) => c, (c) => c?.id && setDoc(userDoc('curios', c.id), toFirestoreCurio(c))),
+  deleteCurio: safeQueued('Delete curio', 'curios', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('curios', id))),
   saveQueueItem: safe('Save queue item', (q) => q?.id && setDoc(userDoc('queue', q.id), toFirestoreQueueItem(q))),
   deleteQueueItem: safe('Delete queue item', (id) => id && deleteDoc(userDoc('queue', id))),
   saveCountdown: safe('Save countdown', (cd) => cd?.id && setDoc(userDoc('countdowns', cd.id), toFirestoreCountdown(cd))),
@@ -214,7 +238,7 @@ export const CloudSync = {
     );
   },
 
-  saveScratchInboxItem: safe('Save scratch inbox item', (item) => {
+  saveScratchInboxItem: safeQueued('Save scratch inbox item', 'scratchInbox', 'save', (item) => item?.id, (item) => item, (item) => {
     if (!item?.id) return null;
     const clean = toFirestoreInboxItem(item);
     return setDoc(userDoc('scratchInbox', item.id), {
@@ -228,7 +252,59 @@ export const CloudSync = {
     });
   }),
 
-  deleteScratchInboxItem: safe('Delete scratch inbox item', (id) => id && deleteDoc(userDoc('scratchInbox', id))),
+  deleteScratchInboxItem: safeQueued('Delete scratch inbox item', 'scratchInbox', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('scratchInbox', id))),
+
+  // --- Concept Diff Matrix (artifacts/{APP_ID}/users/{uid}/conceptDiffs/{diffId}) ---
+  listenConceptDiffs(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userCol('conceptDiffs'),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeConceptDiff({ ...d.data(), id: d.id }))
+          .filter((it) => it.id);
+        onData(sortConceptDiffs(items));
+      },
+      (err) => console.error('Concept diffs sync error:', err),
+    );
+  },
+
+  saveConceptDiff: safeQueued('Save concept diff', 'conceptDiffs', 'save', (diff) => diff?.id, (diff) => diff, (diff) => {
+    if (!diff?.id) return null;
+    const clean = toFirestoreConceptDiff(diff);
+    return setDoc(userDoc('conceptDiffs', diff.id), clean);
+  }),
+
+  deleteConceptDiff: safeQueued('Delete concept diff', 'conceptDiffs', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('conceptDiffs', id))),
+
+  // --- Parts Bin & Salvage Inventory (artifacts/{APP_ID}/users/{uid}/inventory/{partId}) ---
+  listenInventory(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userCol('inventory'),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeInventoryItem({ ...d.data(), id: d.id }))
+          .filter((it) => it.id);
+        onData(sortInventoryItems(items));
+      },
+      (err) => console.error('Inventory sync error:', err),
+    );
+  },
+
+  saveInventoryItem: safeQueued(
+    'Save inventory item',
+    'inventory',
+    'save',
+    (item) => item?.id,
+    (item) => toFirestoreInventoryItem(item),
+    (item) => {
+      if (!item?.id) return null;
+      return setDoc(userDoc('inventory', item.id), toFirestoreInventoryItem(item));
+    },
+  ),
+
+  deleteInventoryItem: safeQueued('Delete inventory item', 'inventory', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('inventory', id))),
 
   wipeAllData: safe('Wipe cloud data', () => Promise.all([
     clearCollection('sectors'), clearCollection('curios'), clearCollection('queue'), clearCollection('countdowns'),
@@ -280,9 +356,50 @@ export const CloudSync = {
   },
 };
 
+function setupOfflineReplay() {
+  offlineQueue.setExecutor(async (mutation) => {
+    if (!ready()) throw new Error('Cloud auth not ready');
+    const { op, entity, entityId, payload } = mutation || {};
+    if (op === 'delete') {
+      await deleteDoc(userDoc(entity, entityId));
+      return;
+    }
+    if (entity === 'sectors') await setDoc(userDoc('sectors', entityId), toFirestoreSector(payload));
+    else if (entity === 'curios') await setDoc(userDoc('curios', entityId), toFirestoreCurio(payload));
+    else if (entity === 'scratchInbox') {
+      const clean = toFirestoreInboxItem(payload);
+      await setDoc(userDoc('scratchInbox', entityId), {
+        note: clean.note,
+        subject: clean.subject,
+        status: clean.status,
+        hadImage: clean.hadImage,
+        imageCount: clean.imageCount,
+        createdAt: Timestamp.fromMillis(toMillis(clean.createdAt, Date.now())),
+        updatedAt: Timestamp.fromMillis(toMillis(clean.updatedAt, Date.now())),
+      });
+    } else if (entity === 'conceptDiffs') {
+      await setDoc(userDoc('conceptDiffs', entityId), toFirestoreConceptDiff(payload));
+    } else if (entity === 'inventory' && payload) {
+      await setDoc(userDoc('inventory', entityId), toFirestoreInventoryItem(payload));
+    }
+  });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => {
+      offlineQueue.refresh();
+      if (ready()) offlineQueue.flush();
+    });
+    window.addEventListener('offline', () => {
+      offlineQueue.refresh();
+    });
+  }
+  offlineQueue.refresh();
+}
+
 export async function bootCloudSync(h) {
   handlers = { ...handlers, ...h };
   bootStarted = true;
+  setupOfflineReplay();
   const cfg = resolveFirebaseConfig();
   if (!cfg) {
     isConfigured = false;
@@ -308,14 +425,19 @@ export async function bootCloudSync(h) {
 
     currentUser = fbAuth.currentUser;
     handlers.onUser(currentUser);
-    if (currentUser) attachListeners(currentUser);
+    if (currentUser) {
+      attachListeners(currentUser);
+      offlineQueue.flush();
+    }
     notifyAuth();
 
     onAuthStateChanged(fbAuth, (user) => {
       currentUser = user;
       handlers.onUser(user);
-      if (user) attachListeners(user);
-      else {
+      if (user) {
+        attachListeners(user);
+        offlineQueue.flush();
+      } else {
         detachListeners();
         handlers.onStatus('signedout', 'Sign In');
       }

@@ -1,4 +1,10 @@
 import { createStore } from '../store/createStore.js';
+import {
+  DEFAULT_LOCAL_LAB,
+  isLocalOrLanEndpoint,
+  normalizeLocalLab,
+  toggleLocalLabSettings,
+} from '../lib/localLab.js';
 
 export const SETTINGS_STORAGE_KEY = 'curio.settings.v1';
 export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
@@ -48,6 +54,7 @@ export const RETIRED_GEMINI_MODELS = new Set([
   'gemini-1.5-flash',
   'gemini-1.5-pro',
 ]);
+export const WORKSPACE_PRESETS = ['exam', 'workbench', 'commute'];
 
 export const DEFAULT_SETTINGS = {
   geminiApiKey: '',
@@ -68,6 +75,11 @@ export const DEFAULT_SETTINGS = {
     topics: ['esp32/#', 'curio/telemetry/#'],
     clientId: '',
     autoConnect: false,
+  },
+  localLab: { ...DEFAULT_LOCAL_LAB },
+  workspacePreset: 'workbench',
+  study: {
+    dailyReviewCap: 20,
   },
   ui: {
     sidebarOpen: true,
@@ -96,6 +108,7 @@ function normalizeFallbackChain(rawChain) {
 function mergeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const mqtt = src.mqtt && typeof src.mqtt === 'object' ? src.mqtt : {};
+  const study = src.study && typeof src.study === 'object' ? src.study : {};
   const ui = src.ui && typeof src.ui === 'object' ? src.ui : {};
   const failover = src.failover && typeof src.failover === 'object' ? src.failover : {};
   const topics = Array.isArray(mqtt.topics)
@@ -105,6 +118,9 @@ function mergeSettings(raw) {
   const geminiModel = !rawModel || RETIRED_GEMINI_MODELS.has(rawModel)
     ? DEFAULT_GEMINI_MODEL
     : rawModel;
+  const rawCap = Math.floor(Number(study.dailyReviewCap));
+  const dailyReviewCap = Number.isFinite(rawCap) && rawCap >= 1 ? Math.min(500, rawCap) : 20;
+  const workspacePreset = WORKSPACE_PRESETS.includes(src.workspacePreset) ? src.workspacePreset : 'workbench';
   return {
     geminiApiKey: typeof src.geminiApiKey === 'string' ? src.geminiApiKey : '',
     geminiModel,
@@ -124,6 +140,11 @@ function mergeSettings(raw) {
       topics,
       clientId: typeof mqtt.clientId === 'string' ? mqtt.clientId.trim() : '',
       autoConnect: Boolean(mqtt.autoConnect),
+    },
+    localLab: normalizeLocalLab(src.localLab),
+    workspacePreset,
+    study: {
+      dailyReviewCap,
     },
     ui: {
       sidebarOpen: typeof ui.sidebarOpen === 'boolean'
@@ -170,11 +191,24 @@ export function updateSettings(patch) {
     ...patch,
     failover: patch?.failover ? { ...cur.failover, ...patch.failover } : cur.failover,
     mqtt: patch?.mqtt ? { ...cur.mqtt, ...patch.mqtt } : cur.mqtt,
+    localLab: patch?.localLab ? { ...cur.localLab, ...patch.localLab } : cur.localLab,
+    study: patch?.study ? { ...cur.study, ...patch.study } : cur.study,
     ui: patch?.ui ? { ...cur.ui, ...patch.ui } : cur.ui,
   });
   settingsStore.setState(next);
   persistSettings(next);
   return next;
+}
+
+export function toggleLocalLabMode(enable) {
+  const cur = settingsStore.getState();
+  const target = typeof enable === 'boolean' ? enable : !cur.localLab?.enabled;
+  return updateSettings(toggleLocalLabSettings(cur, target));
+}
+
+export function setWorkspacePreset(preset) {
+  const next = WORKSPACE_PRESETS.includes(preset) ? preset : 'workbench';
+  return updateSettings({ workspacePreset: next });
 }
 
 export function clearGeminiKey() {
@@ -189,10 +223,8 @@ export function clearAnthropicKey() {
   return updateSettings({ anthropicApiKey: '' });
 }
 
-const LOCAL_ENDPOINT_RE = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i;
-
 export function isLocalOpenAiEndpoint(baseUrl) {
-  return LOCAL_ENDPOINT_RE.test(String(baseUrl || '').trim());
+  return isLocalOrLanEndpoint(baseUrl);
 }
 
 export function inferProviderForModel(modelId, settings = {}) {

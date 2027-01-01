@@ -6,6 +6,8 @@ import { computeLinks } from '../../lib/wikilinks.js';
 import { hertaActions } from '../../store/hertaStore.js';
 import { updateSettings } from '../../services/settings.js';
 import { RichText } from '../common/RichText.jsx';
+import { EquationSandbox } from '../common/EquationSandbox.jsx';
+import { diffActions } from '../../store/diffStore.js';
 
 export function InspectModal({ onOpenModel }) {
   const id = useStore(vaultStore, (s) => s.inspectCurioId);
@@ -69,6 +71,8 @@ export function InspectModal({ onOpenModel }) {
             <p className="hud-label !text-cyan-300">{tpl.specLabel}</p>
             <RichText text={c.examSpec} className="text-sm font-mono text-cyan-100 leading-relaxed" />
           </div>
+
+          {c.equationConfig && <EquationSandbox config={c.equationConfig} />}
 
           {c.negativeTrap && (
             <div className="p-3.5 rounded-xl bg-rose-950/20 border border-rose-500/25 space-y-1">
@@ -161,6 +165,16 @@ export function InspectModal({ onOpenModel }) {
             )}
             <button type="button" onClick={() => vaultActions.openLocalGraph(c.id)} className="btn !text-violet-300 !border-violet-500/40 cursor-pointer">
               🕸 Local Graph
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                vaultActions.setInspectCurioId(null);
+                diffActions.pinForDiff(c.id);
+              }}
+              className="btn !text-violet-200 !border-violet-500/40 cursor-pointer"
+            >
+              ⇄ Pin to Diff
             </button>
             <button
               type="button"

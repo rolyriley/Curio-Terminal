@@ -1035,9 +1035,11 @@ export async function runHertaTurn({
     ...(providerRunners || {}),
   };
 
+  const startedAt = now();
   const attemptedModels = new Set();
   const attempts = [];
   const failovers = [];
+  let roundsExecuted = 0;
 
   let currentModel = candidates[0];
   let currentProvider = inferProviderForModel(currentModel, settings);
@@ -1062,6 +1064,7 @@ export async function runHertaTurn({
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     if (signal?.aborted) break;
+    roundsExecuted += 1;
 
     let roundRes = null;
     while (!roundRes) {
@@ -1191,11 +1194,30 @@ export async function runHertaTurn({
     geminiRoundInput = null;
   }
 
+  const finishedAt = now();
+  const telemetry = {
+    startedAt,
+    finishedAt,
+    latencyMs: Math.max(0, finishedAt - startedAt),
+    rounds: roundsExecuted,
+    requestedModel,
+    modelUsed: currentModel,
+    providerUsed: currentProvider,
+    failovers: [...failovers],
+    attempts: attempts.map((a) => ({
+      model: a.model,
+      provider: a.provider,
+      status: a.status,
+      shortReason: a.shortReason,
+    })),
+  };
+
   return {
     modelUsed: currentModel,
     providerUsed: currentProvider,
     interactionId: currentProvider === 'gemini' ? geminiPrevId : null,
     failovers,
+    telemetry,
   };
 }
 

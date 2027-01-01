@@ -136,3 +136,22 @@ export function publishApprovedMessage(topic, payload, opts = { qos: 0, retain: 
     client.publish(String(topic), String(payload ?? ''), opts, (err) => (err ? reject(err) : resolve(true)));
   });
 }
+
+/**
+ * Software emergency HALT publish — invoked solely by operator kill-switch actions
+ * (`Shift+Esc`, red `HALT` button, or armed bare `Esc`). Never replaces a hardware DC E-stop.
+ */
+export function publishEmergencyHalt(topic = 'esp32/cmd/halt', payload = '{"action":"HALT","emergency":true,"source":"software_estop"}') {
+  return new Promise((resolve) => {
+    if (!client || !client.connected) return resolve(false);
+    client.publish(String(topic), String(payload), { qos: 1, retain: false }, (err) => resolve(!err));
+  });
+}
+
+/** Sends a lightweight read-only heartbeat ping for watchdog RTT latency measurement. */
+export function publishHeartbeatPing(topic = 'esp32/ping', payload = JSON.stringify({ type: 'ping', ts: Date.now() })) {
+  return new Promise((resolve) => {
+    if (!client || !client.connected) return resolve(false);
+    client.publish(String(topic), String(payload), { qos: 0, retain: false }, (err) => resolve(!err));
+  });
+}

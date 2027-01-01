@@ -227,3 +227,16 @@ body {
     border-color: #64748b !important;
   }
 }
+
+/* ===== Commute Mode enlarged mobile touch targets ===== */
+.commute-mode .btn {
+  min-height: 44px;
+  padding: 0.6rem 0.95rem;
+}
+.commute-mode .input-hud {
+  min-height: 44px;
+  font-size: 0.95rem;
+}
+.commute-mode article {
+  padding: 1rem;
+}

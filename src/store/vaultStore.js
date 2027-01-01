@@ -6,6 +6,7 @@ import {
 import { COLOR_STYLES, getLevelFromXP, getRankName } from '../lib/constants.js';
 import { playSFX, setAudioEnabled } from '../lib/audio.js';
 import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
+import { computeSmoothedSchedule } from '../lib/decayForecast.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -34,6 +35,8 @@ export const vaultStore = createStore({
   focusTick: 0,
   modal: null,
   scratchpadOpen: false,
+  showcaseMode: false,
+  showcaseData: null,
   confirmDialog: null,
   toasts: [],
 });
@@ -93,6 +96,8 @@ export const vaultActions = {
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   setCenterTab: (tab) => set({ centerTab: tab }),
   setModal: (modal) => set({ modal }),
+  openShowcase: (data = null) => set({ showcaseMode: true, showcaseData: data || null }),
+  exitShowcase: () => set({ showcaseMode: false, showcaseData: null }),
   setScratchpadOpen: (open) => set((s) => ({ scratchpadOpen: typeof open === 'boolean' ? open : !s.scratchpadOpen })),
   setInspectCurioId: (id) => set({ inspectCurioId: id }),
   setVaultFilter: (patch) => set(patch),
@@ -177,6 +182,7 @@ export const vaultActions = {
       tags,
       linkedIds,
       modelRef: input.modelRef || null,
+      equationConfig: input.equationConfig || null,
       origin: input.origin === 'herta' ? 'herta' : 'manual',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -331,6 +337,29 @@ export const vaultActions = {
     toast('All drillable Curios reset for pre-exam sweep.', 'warn');
   },
 
+  smoothBacklog(dailyCap) {
+    const plan = computeSmoothedSchedule(get().curios, { dailyCap });
+    if (plan.movedCount === 0) {
+      toast('Review schedule is already within your daily cap.', 'info');
+      return plan;
+    }
+    const updateById = new Map(plan.updates.map((u) => [u.id, u.nextReviewAt]));
+    const now = Date.now();
+    const changed = [];
+    const next = get().curios.map((c) => {
+      if (!updateById.has(c.id)) return c;
+      // Preserve intervalDays, easeFactor, status, streak — shift ONLY nextReviewAt.
+      const updated = { ...c, nextReviewAt: updateById.get(c.id), updatedAt: now };
+      changed.push(updated);
+      return updated;
+    });
+    set({ curios: next });
+    changed.forEach((c) => CloudSync.saveCurio(c));
+    playSFX('click');
+    toast(`Smoothed ${plan.movedCount} card${plan.movedCount === 1 ? '' : 's'} (peak ${plan.beforePeak} → ${plan.afterPeak}/day).`, 'success');
+    return plan;
+  },
+
   wipeVault() {
     set({
       sectors: [], curios: [], queue: [], countdowns: [],
@@ -395,6 +424,16 @@ export const vaultActions = {
     playSFX('forge');
     toast(`Restored ${norm.curios.length} Curios & ${norm.sectors.length} Sectors (${norm.format}).`, 'success');
     return { format: norm.format, curiosCount: norm.curios.length, sectorsCount: norm.sectors.length };
+  },
+
+  applyPackImport({ nextSectors = [], nextCurios = [], changedCurios = [], addedSectors = [] } = {}) {
+    set({
+      sectors: nextSectors,
+      curios: nextCurios,
+    });
+    addedSectors.forEach((s) => CloudSync.saveSector(s));
+    changedCurios.forEach((c) => CloudSync.saveCurio(c));
+    playSFX('forge');
   },
 
   async signOutLocalReset() {

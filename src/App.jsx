@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
+import { useStore } from './store/createStore.js';
 import { vaultStore, vaultActions } from './store/vaultStore.js';
+import { sandboxStore } from './store/sandboxStore.js';
 import { TopBar } from './components/layout/TopBar.jsx';
 import { LeftSidebar } from './components/layout/LeftSidebar.jsx';
 import { CenterStage } from './components/layout/CenterStage.jsx';
@@ -17,7 +19,14 @@ import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx
 import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
 import { ScratchInboxModal } from './components/modals/ScratchInboxModal.jsx';
 import { PanicSheetModal } from './components/modals/PanicSheetModal.jsx';
+import { ConceptDiffModal } from './components/modals/ConceptDiffModal.jsx';
+import { PackExportModal } from './components/modals/PackExportModal.jsx';
+import { PackImportModal } from './components/modals/PackImportModal.jsx';
+import { PartsBinModal } from './components/modals/PartsBinModal.jsx';
+import { ShowcaseExportModal } from './components/modals/ShowcaseExportModal.jsx';
+import { ShowcaseViewer } from './components/showcase/ShowcaseViewer.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
+import { settingsStore } from './services/settings.js';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
 import { validateMqttUrl } from './services/mqttClient.js';
@@ -25,13 +34,27 @@ import { labActions } from './store/labStore.js';
 import { mqttStore, mqttActions } from './store/mqttStore.js';
 import { memoryActions } from './store/memoryStore.js';
 import { inboxActions } from './store/inboxStore.js';
+import { diffActions } from './store/diffStore.js';
+import { inventoryActions } from './store/inventoryStore.js';
 import { hertaActions } from './store/hertaStore.js';
 
 export default function App() {
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const showcaseMode = useStore(vaultStore, (s) => s.showcaseMode);
+  const workspacePreset = useStore(settingsStore, (s) => s.workspacePreset || 'workbench');
+
   useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('showcase') === '1') {
+        vaultActions.openShowcase();
+      }
+    } catch { /* ignore URL parse error */ }
     vaultActions.boot();
     memoryActions.boot();
     inboxActions.boot();
+    diffActions.boot();
+    inventoryActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -52,8 +75,23 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape') {
+        if (e.shiftKey) {
+          e.preventDefault();
+          mqttActions.triggerEmergencyHalt('Shift+Esc global kill switch');
+          return;
+        }
         if (mqttStore.getState().pendingPublish) {
           mqttActions.abortPendingPublish();
+          return;
+        }
+        const el = document.activeElement;
+        const tag = el?.tagName;
+        const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el?.isContentEditable);
+        const vs = vaultStore.getState();
+        const anyOverlayOpen = Boolean(vs.modal || vs.inspectCurioId || vs.scratchpadOpen || vs.confirmDialog);
+        if (mqttStore.getState().armed && !anyOverlayOpen && !inInput) {
+          e.preventDefault();
+          mqttActions.triggerEmergencyHalt('Esc armed kill switch');
           return;
         }
         vaultActions.setInspectCurioId(null);
@@ -73,9 +111,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  if (showcaseMode) {
+    return (
+      <>
+        <ShowcaseViewer />
+        <ToastStack />
+      </>
+    );
+  }
+
   return (
     <>
-      <div className="no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200">
+      <div className={`no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200 ${
+        sandboxActive ? 'border-2 border-dashed border-amber-400/65' : ''
+      } ${workspacePreset === 'commute' ? 'commute-mode' : ''}`}>
         <TopBar />
         <div className="flex-1 min-h-0 flex overflow-hidden relative">
           <LeftSidebar />
@@ -100,6 +149,11 @@ export default function App() {
         <CommandPaletteModal />
         <MemoryManagerModal />
         <ScratchInboxModal />
+        <ConceptDiffModal />
+        <PackExportModal />
+        <PackImportModal />
+        <PartsBinModal />
+        <ShowcaseExportModal />
         <ExamPaceStrip />
         <ToastStack />
       </div>
