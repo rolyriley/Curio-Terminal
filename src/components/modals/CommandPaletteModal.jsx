@@ -134,6 +134,16 @@ export function CommandPaletteModal() {
         run: () => vaultActions.setModal('settings'),
       },
       {
+        id: 'act-panic-sheet',
+        group: 'Actions',
+        icon: '🖨',
+        title: 'Open Panic Sheet (Print / PDF)',
+        subtitle: '2-column A4 cheat sheet for corrupted, due, or subject cards',
+        keywords: ['panic', 'sheet', 'print', 'pdf', 'cheat', 'a4', 'export'],
+        badge: 'PDF',
+        run: () => vaultActions.setModal('panic-sheet'),
+      },
+      {
         id: 'act-scratch-inbox',
         group: 'Actions',
         icon: '📥',

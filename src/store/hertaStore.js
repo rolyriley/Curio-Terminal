@@ -497,4 +497,119 @@ export const hertaActions = {
       activeAbort = null;
     }
   },
+
+  async compressThread() {
+    const cur = hertaStore.getState();
+    if (cur.isStreaming || cur.isCompressing) return null;
+
+    const priorMessages = cur.messages.filter((m) => !m.synthetic);
+    if (priorMessages.length < 2) {
+      vaultActions.toast('Need at least 2 messages to compress.', 'warn');
+      return null;
+    }
+
+    const settings = settingsStore.getState();
+    const activeModelId = settings.geminiModel || DEFAULT_GEMINI_MODEL;
+    const activeProvider = inferProviderForModel(activeModelId, settings);
+    if (!isProviderConfigured(activeProvider, settings)) {
+      const label = PROVIDER_META[activeProvider]?.label || activeProvider;
+      vaultActions.toast(`Configure an API key for ${label} before compressing.`, 'warn');
+      return null;
+    }
+
+    const prevThread = cur.activeChatId ? cur.chats.find((c) => c.id === cur.activeChatId) : null;
+    const prevTitle = prevThread?.title || 'Previous Session';
+    const compressPrompt = [
+      'Compress the entire conversation above into EXACTLY 5 dense, high-signal bullet points so we can continue in a fresh low-token chat.',
+      'Cover: (1) core concepts/specs, (2) mistakes/traps spotted, (3) decisions/formulas locked in, (4) open questions, (5) concrete next step.',
+      'No preamble, no fluff, preserve exact LaTeX formulas where helpful.',
+    ].join('\n');
+
+    hertaStore.setState({ isCompressing: true });
+    let summaryText = '';
+    try {
+      const { modelUsed } = await runHertaTurn({
+        settings,
+        primaryModel: activeModelId,
+        priorMessages,
+        newTurnInput: [{ type: 'text', text: compressPrompt }],
+        systemInstruction: 'You are a concise technical summarizer. Output exactly 5 dense bullet points.',
+        tools: [],
+        bridges,
+        onTextDelta: (d) => { summaryText += d; },
+        onRoundReset: () => { summaryText = ''; },
+        onFailover: ({ fromModel, toModel, status, reason, proactive }) => {
+          updateSettings({ geminiModel: toModel });
+          vaultActions.toast(
+            proactive
+              ? `${fromModel} in cooldown → routed to ${toModel}`
+              : `${fromModel} hit ${status || reason} → auto-switched to ${toModel}`,
+            proactive ? 'info' : 'warn',
+          );
+        },
+      });
+
+      const cleanSummary = summaryText.trim();
+      if (!cleanSummary) {
+        throw new Error('Model returned an empty summary.');
+      }
+
+      const now = Date.now();
+      const newChatId = uid('chat');
+      const newTitle = generateChatTitle(`[Summary] ${prevTitle}`);
+      const handoffUser = {
+        id: uid('u'),
+        role: 'user',
+        text: `Continuation from compressed thread "${prevTitle}".`,
+        toolCalls: [],
+        hadImage: false,
+        imageUrl: null,
+        imageUrls: [],
+        streaming: false,
+        error: null,
+        createdAt: now,
+      };
+      const handoffBot = {
+        id: uid('h'),
+        role: 'herta',
+        text: cleanSummary,
+        toolCalls: [],
+        hadImage: false,
+        imageUrl: null,
+        imageUrls: [],
+        streaming: false,
+        error: null,
+        model: modelUsed || activeModelId,
+        createdAt: now + 1,
+      };
+      const newThread = {
+        id: newChatId,
+        title: newTitle,
+        createdAt: now,
+        updatedAt: now + 1,
+        model: modelUsed || activeModelId,
+        messageCount: 2,
+      };
+
+      if (cur.activeChatId) interactionByChat.delete(cur.activeChatId);
+      upsertLocalThread(newThread);
+      chatStorage.saveThread(newThread);
+      chatStorage.saveMessage(newChatId, handoffUser);
+      chatStorage.saveMessage(newChatId, handoffBot);
+      chatStorage.setActiveChatId(newChatId);
+
+      hertaStore.setState({
+        activeChatId: newChatId,
+        messages: [handoffUser, handoffBot],
+        isCompressing: false,
+      });
+      subscribeMessagesForChat(newChatId);
+      vaultActions.toast('Thread compressed into a fresh continuation chat.', 'success');
+      return newThread;
+    } catch (err) {
+      hertaStore.setState({ isCompressing: false });
+      vaultActions.toast(err?.message || 'Could not compress thread.', 'error');
+      return null;
+    }
+  },
 };

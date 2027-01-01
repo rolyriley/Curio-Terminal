@@ -16,6 +16,7 @@ import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx';
 import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
 import { ScratchInboxModal } from './components/modals/ScratchInboxModal.jsx';
+import { PanicSheetModal } from './components/modals/PanicSheetModal.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
@@ -73,33 +74,36 @@ export default function App() {
   }, []);
 
   return (
-    <div className="h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200">
-      <TopBar />
-      <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        <LeftSidebar />
-        <CenterStage />
-        <RightDock />
-      </div>
+    <>
+      <div className="no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200">
+        <TopBar />
+        <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          <LeftSidebar />
+          <CenterStage />
+          <RightDock />
+        </div>
 
-      <InspectModal onOpenModel={labActions.openModelForCurio} />
-      <AccountModal />
-      <SettingsModal
-        onTestGemini={testGeminiConnection}
-        onTestOpenAi={testOpenAiConnection}
-        onTestAnthropic={testAnthropicConnection}
-        onListModels={listAvailableModels}
-        mqttUrlValidator={validateMqttUrl}
-      />
-      <ConfirmModal />
-      <PasteJsonModal />
-      <TimerModal />
-      <ScratchpadDrawer />
-      <SafetyGateModal />
-      <CommandPaletteModal />
-      <MemoryManagerModal />
-      <ScratchInboxModal />
-      <ExamPaceStrip />
-      <ToastStack />
-    </div>
+        <InspectModal onOpenModel={labActions.openModelForCurio} />
+        <AccountModal />
+        <SettingsModal
+          onTestGemini={testGeminiConnection}
+          onTestOpenAi={testOpenAiConnection}
+          onTestAnthropic={testAnthropicConnection}
+          onListModels={listAvailableModels}
+          mqttUrlValidator={validateMqttUrl}
+        />
+        <ConfirmModal />
+        <PasteJsonModal />
+        <TimerModal />
+        <ScratchpadDrawer />
+        <SafetyGateModal />
+        <CommandPaletteModal />
+        <MemoryManagerModal />
+        <ScratchInboxModal />
+        <ExamPaceStrip />
+        <ToastStack />
+      </div>
+      <PanicSheetModal />
+    </>
   );
 }

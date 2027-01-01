@@ -178,6 +178,14 @@ export function RepairView() {
               >
                 ⛶ Deck
               </button>
+              <button
+                type="button"
+                onClick={() => vaultActions.setModal('panic-sheet')}
+                title="Open printable A4 Panic Sheet"
+                className="btn !py-1 !px-2.5 !text-[11px] cursor-pointer"
+              >
+                🖨 Panic Sheet
+              </button>
             </div>
           </div>
 

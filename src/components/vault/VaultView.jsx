@@ -143,6 +143,14 @@ export function VaultView() {
           <button type="button" onClick={openRandom} className="btn !py-1.5 cursor-pointer">
             🎲 Random
           </button>
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal('panic-sheet')}
+            title="Open printable A4 Panic Sheet"
+            className="btn !py-1.5 cursor-pointer !text-cyan-200 !border-cyan-500/35"
+          >
+            🖨 Panic Sheet
+          </button>
         </div>
 
         <div className="flex flex-wrap gap-1.5">

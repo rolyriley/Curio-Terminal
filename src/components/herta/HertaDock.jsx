@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { memoryStore } from '../../store/memoryStore.js';
@@ -17,6 +17,8 @@ import {
   formatCooldownRemaining,
 } from '../../services/llmCooldowns.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { buildHertaSystemPrompt } from '../../services/herta/persona.js';
+import { estimateThreadTokens } from '../../lib/contextWeight.js';
 import { MessageBubble } from './MessageBubble.jsx';
 import {
   IMAGE_ACCEPT, MAX_IMAGES_PER_MESSAGE, extractClipboardImageFiles, fileToImageAttachment,
@@ -342,14 +344,14 @@ export function HertaDock() {
           </div>
           <div className="min-w-0">
             <div className="text-xs font-bold text-white truncate">The Herta // Terminal</div>
-            <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
+            <div className="text-[10px] font-mono text-slate-400 flex flex-wrap items-center gap-1 mt-0.5">
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeProviderReady && !activeCooldown ? 'bg-emerald-400' : 'bg-amber-400'}`} />
               <select
                 aria-label="Select LLM model"
                 value={model}
-                disabled={isStreaming}
+                disabled={isStreaming || isCompressing}
                 onChange={(e) => handleModelChange(e.target.value)}
-                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[146px] outline-none cursor-pointer disabled:opacity-50"
+                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[132px] outline-none cursor-pointer disabled:opacity-50"
               >
                 <optgroup label="Google Gemini">
                   {modelGroups.gemini.map((m) => (
@@ -374,6 +376,28 @@ export function HertaDock() {
                   </optgroup>
                 )}
               </select>
+              <span
+                title={`Estimated request size: system ${contextWeight.systemTokens} + chat ${contextWeight.historyTokens} + images ${contextWeight.imageTokens} tokens`}
+                className={`px-1.5 py-0.5 rounded border text-[9px] font-mono shrink-0 ${
+                  contextWeight.level === 'red'
+                    ? 'bg-rose-950/70 border-rose-500/55 text-rose-200'
+                    : contextWeight.level === 'amber'
+                      ? 'bg-amber-950/60 border-amber-500/50 text-amber-200'
+                      : 'bg-void/80 border-slate-700/80 text-slate-300'
+                }`}
+              >
+                {contextWeight.label}
+              </span>
+              <button
+                type="button"
+                disabled={isStreaming || isCompressing || realMsgCount < 2}
+                onClick={() => hertaActions.compressThread()}
+                title="Distill current thread into 5 dense bullets and start a fresh continuation chat"
+                aria-label="Compress Thread"
+                className="px-1.5 py-0.5 rounded border border-violet-500/35 hover:border-cyan-400/60 bg-abyss text-[9px] font-mono text-violet-200 hover:text-cyan-200 cursor-pointer disabled:opacity-35 shrink-0"
+              >
+                {isCompressing ? 'Compressing…' : 'Compress'}
+              </button>
               {!activeProviderReady && <span className="text-[9px] text-amber-300 shrink-0">no key</span>}
               {activeProviderReady && activeCooldown && (
                 <span className="text-[9px] text-amber-300 shrink-0">
