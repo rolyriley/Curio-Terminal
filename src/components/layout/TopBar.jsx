@@ -3,6 +3,7 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, formatMMSS } from '../../store/timerStore.js';
 import { inboxStore } from '../../store/inboxStore.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
 import { settingsStore, updateSettings, hasAnyConfiguredProvider } from '../../services/settings.js';
 import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
@@ -20,6 +21,7 @@ export function TopBar() {
   const syncStatus = useStore(vaultStore, (s) => s.syncStatus);
   const curios = useStore(vaultStore, (s) => s.curios);
   const pendingInbox = useStore(inboxStore, (s) => s.items.filter((it) => it.status === 'pending').length);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
   const timer = useStore(timerStore, (s) => ({
     mode: s.mode,
     remainingSec: s.remainingSec,
@@ -37,7 +39,9 @@ export function TopBar() {
   const integrityPct = drillable.length > 0 ? Math.round((repaired / drillable.length) * 100) : null;
 
   return (
-    <header className="h-14 shrink-0 border-b border-violet-500/20 bg-void/90 backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30">
+    <header className={`h-14 shrink-0 border-b backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30 ${
+      sandboxActive ? 'border-amber-400/60 bg-amber-950/20' : 'border-violet-500/20 bg-void/90'
+    }`}>
       <div className="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
@@ -93,6 +97,17 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => sandboxActions.toggleSandbox()}
+          title="Zero-Trace Sandbox (ephemeral RAM-only chat, scratchpad & graph nodes)"
+          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] ${
+            sandboxActive ? '!border-amber-400/75 !bg-amber-500/20 !text-amber-200' : '!text-slate-400'
+          }`}
+        >
+          <span>{sandboxActive ? '◉ Sandbox' : '◌ Sandbox'}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => vaultActions.setModal('command-palette')}

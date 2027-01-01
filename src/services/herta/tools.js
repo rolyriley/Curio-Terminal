@@ -8,6 +8,7 @@
  */
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { memoryActions } from '../../store/memoryStore.js';
+import { sandboxStore } from '../../store/sandboxStore.js';
 import { getActiveUiCurio, lookupCurio, queryCurios, resolveCurioStatusUpdate } from './curioQuery.js';
 
 export const HERTA_INTERACTION_TOOLS = [
@@ -185,6 +186,9 @@ export async function executeHertaTool(call, bridges = {}) {
   const args = call?.args && typeof call.args === 'object' ? call.args : {};
 
   if (name === 'save_user_memory') {
+    if (sandboxStore.getState().active) {
+      return { response: { ok: false, error: 'Zero-Trace Sandbox is active: user memory updates are disabled.' } };
+    }
     const res = memoryActions.saveMemory({
       fact: args.fact,
       category: args.category || 'general',
@@ -194,6 +198,9 @@ export async function executeHertaTool(call, bridges = {}) {
   }
 
   if (name === 'delete_user_memory') {
+    if (sandboxStore.getState().active) {
+      return { response: { ok: false, error: 'Zero-Trace Sandbox is active: user memory updates are disabled.' } };
+    }
     const res = memoryActions.deleteMemory(args.id_or_query, { source: 'herta' });
     return { response: res };
   }

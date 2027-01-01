@@ -11,6 +11,7 @@ export const idOf = (endpoint) => (typeof endpoint === 'object' && endpoint !== 
 export function buildGraphData({
   sectors = [],
   curios = [],
+  tempCurios = [],
   opts = {},
   localRootId = null,
   localDepth = 1,
@@ -45,19 +46,24 @@ export function buildGraphData({
     links.push({ source, target, kind, directed });
   };
 
-  // 1. Curio nodes
-  curios.forEach((c) => {
+  // 1. Curio nodes (+ ephemeral sandbox nodes)
+  const allCurios = [
+    ...curios,
+    ...(Array.isArray(tempCurios) ? tempCurios.map((t) => ({ ...t, isEphemeral: true })) : []),
+  ];
+  allCurios.forEach((c) => {
     const sec = findSector(c.sectorId);
     const isArchive = c.drillable === false;
-    const color = isArchive ? '#a855f7' : c.status === 'repaired' ? '#34d399' : '#fb7185';
+    const color = c.isEphemeral ? '#f59e0b' : isArchive ? '#a855f7' : c.status === 'repaired' ? '#34d399' : '#fb7185';
     addNode({
       id: c.id,
       type: 'curio',
       label: c.title,
       color,
-      ringColor: getSectorStyle(sec.color).dot,
+      ringColor: c.isEphemeral ? '#fbbf24' : getSectorStyle(sec.color).dot,
       curioId: c.id,
       hasModel: Boolean(c.modelRef),
+      isEphemeral: Boolean(c.isEphemeral),
     });
   });
 

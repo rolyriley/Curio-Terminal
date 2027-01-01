@@ -3,6 +3,11 @@ import ForceGraph2D from 'react-force-graph-2d';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { buildGraphData, idOf } from './graphBuilder.js';
+import { computeDependencyCascade, getCascadeColor } from '../../lib/graphIntel.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
+import { hertaActions } from '../../store/hertaStore.js';
+import { diffActions } from '../../store/diffStore.js';
+import { RichMathText } from '../common/RichMathText.js';
 
 const DEFAULT_OPTS = {
   showSectors: true, showTags: true, showGhosts: true, showModels: true,
@@ -48,6 +53,9 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 export function KnowledgeGraphView({ onOpenModel }) {
   const sectors = useStore(vaultStore, (s) => s.sectors);
   const curios = useStore(vaultStore, (s) => s.curios);
+  const tempCurios = useStore(sandboxStore, (s) => s.tempCurios);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const synthesisChallenge = useStore(sandboxStore, (s) => s.synthesisChallenge);
   const localRootId = useStore(vaultStore, (s) => s.graphLocalRootId);
   const localDepth = useStore(vaultStore, (s) => s.graphLocalDepth);
   const highlightedIds = useStore(vaultStore, (s) => s.highlightedNodeIds);
@@ -65,6 +73,12 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const [hoverId, setHoverId] = useState(null);
   const [wireMode, setWireMode] = useState(false);
   const [wireSourceId, setWireSourceId] = useState(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [cascadeMode, setCascadeMode] = useState(false);
+  const [cascadeRootId, setCascadeRootId] = useState(null);
+  const [tempTitle, setTempTitle] = useState('');
+  const [addingTemp, setAddingTemp] = useState(false);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -78,13 +92,13 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
   const graphData = useMemo(() => {
     const built = buildGraphData({
-      sectors, curios, opts, localRootId, localDepth, positions: positionsRef.current,
+      sectors, curios, tempCurios, opts, localRootId, localDepth, positions: positionsRef.current,
     });
     return {
       nodes: built.nodes.map((n) => ({ ...n })),
       links: built.links.map((l) => ({ ...l })),
     };
-  }, [sectors, curios, opts, localRootId, localDepth]);
+  }, [sectors, curios, tempCurios, opts, localRootId, localDepth]);
 
   useEffect(() => {
     const fg = fgRef.current;
@@ -103,6 +117,11 @@ export function KnowledgeGraphView({ onOpenModel }) {
     }
   }, [focusTick, focusNodeId, graphData.nodes]);
 
+  const cascade = useMemo(() => {
+    if (!cascadeRootId) return null;
+    return computeDependencyCascade(cascadeRootId, { curios: [...curios, ...tempCurios], links: graphData.links });
+  }, [cascadeRootId, curios, tempCurios, graphData.links]);
+
   const neighborSet = useMemo(() => {
     if (!hoverId) return null;
     const set = new Set([hoverId]);
@@ -116,6 +135,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
   }, [hoverId, graphData.links]);
 
   const highlightSet = useMemo(() => new Set(highlightedIds), [highlightedIds]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const q = search.trim().toLowerCase();
 
   const paintNode = useCallback((node, ctx, globalScale) => {
@@ -123,18 +143,30 @@ export function KnowledgeGraphView({ onOpenModel }) {
     const r = getRadius(node);
     const matchesSearch = Boolean(q && node.label.toLowerCase().includes(q));
     const isHertaHit = highlightSet.has(node.id);
+    const isSelected = selectedSet.has(node.id);
     const isWireSrc = wireSourceId === node.id;
-    const isDimmed = (neighborSet && !neighborSet.has(node.id))
+    const cascadeDepth = cascade ? cascade.depthById.get(node.id) : undefined;
+    const inCascade = cascade ? cascadeDepth !== undefined : true;
+    const isDimmed = (cascade && !inCascade)
+      || (neighborSet && !neighborSet.has(node.id))
       || (q && !matchesSearch)
       || (highlightSet.size > 0 && !isHertaHit && !q);
 
     ctx.save();
-    ctx.globalAlpha = isDimmed ? 0.15 : 1;
+    ctx.globalAlpha = isDimmed ? 0.12 : 1;
 
-    if (isHertaHit || matchesSearch || isWireSrc || hoverId === node.id) {
+    if (isHertaHit || matchesSearch || isWireSrc || isSelected || (cascade && inCascade) || hoverId === node.id) {
       ctx.beginPath();
       ctx.arc(node.x, node.y, r + 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = isHertaHit ? 'rgba(234,179,8,0.28)' : isWireSrc ? 'rgba(34,211,238,0.35)' : 'rgba(139,92,246,0.26)';
+      ctx.fillStyle = cascade && inCascade
+        ? `${getCascadeColor(cascadeDepth)}44`
+        : isSelected
+          ? 'rgba(34,211,238,0.38)'
+          : isHertaHit
+            ? 'rgba(234,179,8,0.28)'
+            : isWireSrc
+              ? 'rgba(34,211,238,0.35)'
+              : 'rgba(139,92,246,0.26)';
       ctx.fill();
     }
 
@@ -172,12 +204,22 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.fillText('3D', node.x, node.y + 0.5);
     } else {
       ctx.beginPath();
+      if (node.isEphemeral) ctx.setLineDash([3, 2]);
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = node.type === 'sector' ? '#12121f' : node.color;
+      ctx.fillStyle = node.type === 'sector'
+        ? '#12121f'
+        : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
       ctx.fill();
-      ctx.lineWidth = node.type === 'sector' ? 2.4 : 1.8;
-      ctx.strokeStyle = isHertaHit ? '#eab308' : (node.type === 'sector' ? node.color : (node.ringColor || '#09090f'));
+      ctx.lineWidth = isSelected ? 2.6 : node.type === 'sector' ? 2.4 : 1.8;
+      ctx.strokeStyle = isSelected
+        ? '#22d3ee'
+        : isHertaHit
+          ? '#eab308'
+          : cascade && inCascade
+            ? getCascadeColor(cascadeDepth)
+            : (node.type === 'sector' ? node.color : (node.ringColor || '#09090f'));
       ctx.stroke();
+      if (node.isEphemeral) ctx.setLineDash([]);
       if (node.hasModel) {
         ctx.beginPath();
         ctx.arc(node.x + r * 0.72, node.y - r * 0.72, 2.8, 0, Math.PI * 2);
@@ -189,7 +231,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
     const isHover = hoverId === node.id;
     const isTag = node.type === 'tag';
     const showThisLabel = opts.showLabels && (!isDimmed || isHover)
-      && (isTag ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.6 || node.type === 'sector' || matchesSearch || isHertaHit);
+      && (isTag ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.6 || node.type === 'sector' || matchesSearch || isHertaHit || isSelected || (cascade && inCascade));
 
     if (showThisLabel) {
       const sqrtScale = Math.sqrt(Math.max(0.55, globalScale));
@@ -197,7 +239,8 @@ export function KnowledgeGraphView({ onOpenModel }) {
       const fontFamily = node.type === 'sector' || isTag || node.type === 'model' ? '"JetBrains Mono", monospace' : '"Inter", sans-serif';
       const weight = node.type === 'sector' ? '600' : '500';
       const maxChars = isTag ? 18 : 26;
-      const label = node.label.length > maxChars ? `${node.label.slice(0, maxChars - 2)}…` : node.label;
+      const baseLabel = node.label.length > maxChars ? `${node.label.slice(0, maxChars - 2)}…` : node.label;
+      const label = cascade && cascadeDepth > 0 ? `[D${cascadeDepth}] ${baseLabel}` : baseLabel;
 
       ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
       const padX = Math.max(2.6, 4.5 / sqrtScale);
@@ -210,22 +253,24 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.fillStyle = 'rgba(9, 9, 15, 0.88)';
       ctx.fill();
       ctx.lineWidth = Math.max(0.5, 0.8 / sqrtScale);
-      ctx.strokeStyle = isHertaHit
-        ? 'rgba(234,179,8,0.72)'
-        : matchesSearch
-          ? 'rgba(34,211,238,0.72)'
-          : isTag
-            ? 'rgba(45,212,191,0.32)'
-            : 'rgba(139,92,246,0.30)';
+      ctx.strokeStyle = isSelected
+        ? 'rgba(34,211,238,0.85)'
+        : isHertaHit
+          ? 'rgba(234,179,8,0.72)'
+          : matchesSearch
+            ? 'rgba(34,211,238,0.72)'
+            : isTag
+              ? 'rgba(45,212,191,0.32)'
+              : 'rgba(139,92,246,0.30)';
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isHertaHit ? '#fde047' : matchesSearch ? '#22d3ee' : isTag ? '#5eead4' : node.type === 'ghost' ? '#94a3b8' : '#e2e8f0';
+      ctx.fillStyle = isSelected ? '#67e8f9' : isHertaHit ? '#fde047' : matchesSearch ? '#22d3ee' : isTag ? '#5eead4' : node.type === 'ghost' ? '#94a3b8' : '#e2e8f0';
       ctx.fillText(label, node.x, pillY + pillH / 2 + 0.3);
     }
     ctx.restore();
-  }, [q, highlightSet, wireSourceId, neighborSet, hoverId, opts.showLabels]);
+  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade]);
 
   const paintPointerArea = useCallback((node, color, ctx) => {
     ctx.fillStyle = color;
@@ -234,10 +279,29 @@ export function KnowledgeGraphView({ onOpenModel }) {
     ctx.fill();
   }, []);
 
-  const handleNodeClick = useCallback((node) => {
+  const toggleSelectedCurio = (id) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) {
+        vaultActions.toast('Select up to 3 Curios for synthesis.', 'warn');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleNodeClick = useCallback((node, event) => {
     if (!node) return;
+    if (cascadeMode && node.type === 'curio') {
+      setCascadeRootId((cur) => (cur === node.id ? null : node.id));
+      return;
+    }
+    if ((selectMode || event?.shiftKey) && node.type === 'curio' && !node.isEphemeral) {
+      toggleSelectedCurio(node.curioId);
+      return;
+    }
     if (wireMode) {
-      if (node.type !== 'curio') return vaultActions.toast('Wire Mode connects Curio nodes — click a Curio circle.', 'warn');
+      if (node.type !== 'curio' || node.isEphemeral) return vaultActions.toast('Wire Mode connects Vault Curio nodes — click a Curio circle.', 'warn');
       if (!wireSourceId) {
         setWireSourceId(node.id);
       } else {
@@ -246,8 +310,17 @@ export function KnowledgeGraphView({ onOpenModel }) {
       }
       return;
     }
-    if (node.type === 'curio') vaultActions.setInspectCurioId(node.curioId);
-    else if (node.type === 'ghost') vaultActions.forgeFromGhostTitle(node.ghostTitle);
+    if (node.type === 'curio') {
+      if (node.isEphemeral) {
+        vaultActions.openConfirm(
+          'Promote Sandbox Node?',
+          `Save temporary node "${node.label}" permanently to your Vault?`,
+          () => sandboxActions.promoteTempCurio(node.curioId),
+        );
+      } else {
+        vaultActions.setInspectCurioId(node.curioId);
+      }
+    } else if (node.type === 'ghost') vaultActions.forgeFromGhostTitle(node.ghostTitle);
     else if (node.type === 'sector') {
       vaultActions.setVaultFilter({ vaultSector: node.sectorId });
       vaultActions.setCenterTab('vault');
@@ -256,9 +329,15 @@ export function KnowledgeGraphView({ onOpenModel }) {
       if (onOpenModel && owner) onOpenModel(owner);
       else vaultActions.setCenterTab('lab');
     }
-  }, [wireMode, wireSourceId, curios, onOpenModel]);
+  }, [wireMode, wireSourceId, selectMode, cascadeMode, curios, onOpenModel]);
+
+  const selectedCurios = useMemo(
+    () => selectedIds.map((id) => curios.find((c) => c.id === id)).filter(Boolean),
+    [selectedIds, curios],
+  );
 
   const localRoot = localRootId ? curios.find((c) => c.id === localRootId) : null;
+  const cascadeRoot = cascadeRootId ? [...curios, ...tempCurios].find((c) => c.id === cascadeRootId) : null;
 
   return (
     <div ref={containerRef} className="relative w-full h-full overflow-hidden bg-void/40">
@@ -276,6 +355,10 @@ export function KnowledgeGraphView({ onOpenModel }) {
           linkColor={(l) => {
             const s = idOf(l.source);
             const t = idOf(l.target);
+            if (cascade) {
+              const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
+              return cascade.affectedEdgeSet.has(key) ? 'rgba(34,211,238,0.82)' : 'rgba(148,163,184,0.04)';
+            }
             const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
             if (l.kind === 'model') return hi ? 'rgba(34,211,238,0.75)' : 'rgba(34,211,238,0.08)';
             if (l.kind === 'curio' || l.kind === 'wiki') return hi ? 'rgba(139,92,246,0.62)' : 'rgba(139,92,246,0.08)';
@@ -297,21 +380,60 @@ export function KnowledgeGraphView({ onOpenModel }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Highlight node..."
-            className="input-hud !w-44 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
+            className="input-hud !w-40 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
           />
           <button
             type="button"
-            onClick={() => { setWireMode((v) => !v); setWireSourceId(null); }}
+            onClick={() => { setWireMode((v) => !v); setWireSourceId(null); setSelectMode(false); setCascadeMode(false); }}
             className={`btn !py-1.5 cursor-pointer ${wireMode ? 'chip-active glow-cyan' : ''}`}
           >
-            {wireMode ? (wireSourceId ? '🔗 Pick Node 2' : '🔗 Pick Node 1') : '🔗 Wire Nodes'}
+            {wireMode ? (wireSourceId ? '🔗 Pick Node 2' : '🔗 Pick Node 1') : '🔗 Wire'}
           </button>
+          <button
+            type="button"
+            onClick={() => { setSelectMode((v) => !v); setWireMode(false); setCascadeMode(false); }}
+            title="Multi-select 2–3 Curios (or Shift+Click) to synthesize a Boss Fight challenge or Diff"
+            className={`btn !py-1.5 cursor-pointer ${selectMode ? 'chip-active !border-cyan-400/60' : ''}`}
+          >
+            ☑ Select{selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !cascadeMode;
+              setCascadeMode(next);
+              setWireMode(false);
+              setSelectMode(false);
+              if (!next) setCascadeRootId(null);
+            }}
+            title="Highlight downstream dependent Curios with directional depth tinting"
+            className={`btn !py-1.5 cursor-pointer ${cascadeMode || cascadeRootId ? '!border-amber-400/60 !bg-amber-500/15 !text-amber-200' : ''}`}
+          >
+            ◈ Cascade
+          </button>
+          {sandboxActive && (
+            <button
+              type="button"
+              onClick={() => setAddingTemp((v) => !v)}
+              className="btn !py-1.5 !border-amber-400/55 !text-amber-200 cursor-pointer"
+            >
+              + Temp Node
+            </button>
+          )}
           <button type="button" onClick={() => setShowSettings((v) => !v)} className={`btn !py-1.5 cursor-pointer ${showSettings ? 'chip-active' : ''}`}>
             ⚙ Forces
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+          {cascade && cascadeRoot && (
+            <div className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 text-[11px] font-mono text-amber-100 flex items-center gap-2">
+              <span className="truncate max-w-44">
+                Cascade: {cascadeRoot.title} ({Math.max(0, cascade.affectedIds.size - 1)} downstream)
+              </span>
+              <button type="button" onClick={() => { setCascadeRootId(null); setCascadeMode(false); }} className="hover:text-white cursor-pointer">✕</button>
+            </div>
+          )}
           {highlightSet.size > 0 && (
             <div className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 text-[11px] font-mono text-amber-200 flex items-center gap-2">
               <span>Herta Focus: "{highlightQuery}" ({highlightSet.size})</span>
@@ -327,6 +449,109 @@ export function KnowledgeGraphView({ onOpenModel }) {
           )}
         </div>
       </div>
+
+      {/* Sandbox Temp Node Creator */}
+      {sandboxActive && addingTemp && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!tempTitle.trim()) return;
+            sandboxActions.addTempCurio({ title: tempTitle.trim() });
+            setTempTitle('');
+            setAddingTemp(false);
+          }}
+          className="absolute top-14 left-3 glass-strong border border-amber-400/50 rounded-xl p-2.5 flex gap-1.5 z-10"
+        >
+          <input
+            autoFocus
+            value={tempTitle}
+            onChange={(e) => setTempTitle(e.target.value)}
+            placeholder="Temp node title (RAM only)..."
+            className="input-hud !w-52 !py-1 !text-xs font-mono"
+          />
+          <button type="submit" className="btn btn-gold !py-1 !text-[10px] cursor-pointer">Add</button>
+        </form>
+      )}
+
+      {/* Multi-Select Floating Bar */}
+      {selectedCurios.length > 0 && (
+        <div className="absolute bottom-12 left-1/2 -translate-x-1/2 glass-strong border border-cyan-400/50 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2 z-10 shadow-xl max-w-[92%]">
+          <span className="text-[10px] font-mono text-cyan-300 font-bold">
+            Selected ({selectedCurios.length}/3):
+          </span>
+          {selectedCurios.map((c) => (
+            <span key={c.id} className="px-2 py-0.5 rounded bg-void border border-slate-700 text-[10px] font-mono text-slate-200 max-w-28 truncate">
+              {c.title}
+            </span>
+          ))}
+          {selectedCurios.length === 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                diffActions.setSlots(selectedCurios[0].id, selectedCurios[1].id);
+                vaultActions.setModal('concept-diff');
+              }}
+              className="btn !py-1 !px-2 !text-[10px] cursor-pointer"
+            >
+              ⇄ Diff Pair
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={selectedCurios.length < 2}
+            onClick={() => hertaActions.runSynthesisChallenge(selectedCurios)}
+            className="btn btn-primary !py-1 !px-2.5 !text-[10px] cursor-pointer disabled:opacity-40"
+          >
+            ⚡ Synthesize
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds([])}
+            className="text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* Ephemeral Boss Fight Synthesis Overlay */}
+      {synthesisChallenge && (
+        <div className="absolute inset-y-12 right-3 w-[92vw] max-w-md z-20 glass-strong rounded-2xl border border-violet-400/55 shadow-2xl flex flex-col overflow-hidden animate-in">
+          <div className="p-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <div className="hud-label !text-cyan-300">Ephemeral Synthesis Challenge</div>
+              <div className="text-xs font-bold text-white truncate">{synthesisChallenge.title}</div>
+            </div>
+            <button type="button" onClick={() => sandboxActions.clearSynthesisChallenge()} className="btn !px-2 !py-0.5 !text-[10px] cursor-pointer">✕</button>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 text-xs leading-relaxed">
+            {synthesisChallenge.error ? (
+              <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/45 font-mono text-rose-200">{synthesisChallenge.error}</div>
+            ) : synthesisChallenge.loading && !synthesisChallenge.responseText ? (
+              <div className="text-slate-400 font-mono animate-pulse">Synthesizing multi-node challenge...</div>
+            ) : (
+              <RichMathText text={synthesisChallenge.responseText} />
+            )}
+          </div>
+          <div className="p-2.5 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => sandboxActions.clearSynthesisChallenge()}
+              className="btn !py-1 !text-[10px] cursor-pointer"
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              disabled={synthesisChallenge.loading || !synthesisChallenge.responseText}
+              onClick={() => sandboxActions.promoteSynthesisChallenge()}
+              className="btn btn-primary !py-1 !text-[10px] cursor-pointer"
+            >
+              Promote to Vault
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Settings Popover */}
       {showSettings && (
@@ -367,7 +592,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       </div>
 
       {/* Empty Overlay */}
-      {curios.length === 0 && (
+      {curios.length === 0 && tempCurios.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
           <div className="glass hud-corners rounded-2xl p-6 max-w-sm text-center space-y-3 pointer-events-auto">
             <span className="hud-label text-cyan-300">Knowledge Graph Empty</span>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { memoryStore } from '../../store/memoryStore.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
 import {
   settingsStore,
   updateSettings,
@@ -57,7 +58,11 @@ export function HertaDock() {
   const chats = useStore(hertaStore, (s) => s.chats);
   const activeChatId = useStore(hertaStore, (s) => s.activeChatId);
   const syncMode = useStore(hertaStore, (s) => s.syncMode);
-  const messages = useStore(hertaStore, (s) => s.messages);
+  const persistedMessages = useStore(hertaStore, (s) => s.messages);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const sandboxMessages = useStore(sandboxStore, (s) => s.messages);
+  const messages = sandboxActive ? sandboxMessages : persistedMessages;
+  const breakMyModel = useStore(hertaStore, (s) => s.breakMyModel);
   const isStreaming = useStore(hertaStore, (s) => s.isStreaming);
   const isCompressing = useStore(hertaStore, (s) => s.isCompressing);
   const memoryItems = useStore(memoryStore, (s) => s.items);
@@ -85,14 +90,16 @@ export function HertaDock() {
       sectors,
       curios,
       userMemories: memoryItems,
-      autoLearnEnabled,
+      autoLearnEnabled: sandboxActive ? false : autoLearnEnabled,
+      breakMyModel,
+      sandboxActive,
     });
     return estimateThreadTokens({
       systemInstruction: sys,
       messages,
       stagedImagesCount: attachments.length,
     });
-  }, [sectors, curios, memoryItems, autoLearnEnabled, messages, attachments.length]);
+  }, [sectors, curios, memoryItems, autoLearnEnabled, breakMyModel, sandboxActive, messages, attachments.length]);
   const realMsgCount = useMemo(() => messages.filter((m) => !m.synthetic).length, [messages]);
   const [draft, setDraft] = useState('');
   const [sketchOpen, setSketchOpen] = useState(false);
@@ -582,6 +589,33 @@ export function HertaDock() {
         </div>
       )}
 
+      {/* Zero-Trace Sandbox Banner */}
+      {sandboxActive && (
+        <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-dashed border-amber-400/70 flex items-center justify-between gap-2 text-[10px] font-mono text-amber-200 shrink-0">
+          <span>◌ SANDBOX — ZERO TRACE (NOT SAVED)</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const lastBot = [...messages].reverse().find((m) => m.role === 'herta' && !m.synthetic && m.text);
+                if (!lastBot) return vaultActions.toast('No reply to promote yet.', 'info');
+                vaultStore.setState({
+                  editingCurioId: null,
+                  forgeDraft: { title: 'Sandbox Insight', lore: lastBot.text },
+                  centerTab: 'forge',
+                });
+              }}
+              className="text-cyan-300 hover:underline cursor-pointer"
+            >
+              Promote
+            </button>
+            <button type="button" onClick={() => sandboxActions.exitSandbox()} className="text-amber-300 hover:text-white cursor-pointer">
+              Exit
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Message Feed */}
       <div ref={feedRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
         {messages.map((m) => <MessageBubble key={m.id} msg={m} />)}
@@ -590,6 +624,20 @@ export function HertaDock() {
       {/* Quick Chips + Input */}
       <div className="p-3 border-t border-slate-800/80 space-y-2 shrink-0 bg-void/45">
         <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            disabled={isStreaming}
+            onClick={() => hertaActions.toggleBreakMyModel()}
+            aria-pressed={breakMyModel}
+            title="Reverse Feynman adversarial mode: hunt hidden assumptions, edge cases, counterexamples & broken causal steps"
+            className={`px-2 py-1 rounded-lg border text-[10px] font-mono transition-colors cursor-pointer disabled:opacity-40 ${
+              breakMyModel
+                ? 'bg-rose-500/20 border-rose-400/70 text-rose-100'
+                : 'bg-abyss border-violet-500/25 hover:border-rose-400/55 text-slate-300 hover:text-rose-200'
+            }`}
+          >
+            🧪 Break My Model{breakMyModel ? ' ON' : ''}
+          </button>
           {QUICK_CHIPS.map((c) => (
             <button
               key={c.label}

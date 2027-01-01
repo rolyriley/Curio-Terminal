@@ -188,6 +188,22 @@ export function RepairView() {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  if (!current) return;
+                  hertaActions.setBreakMyModel(true);
+                  updateSettings({ ui: { dockOpen: true } });
+                  const prompt = draft.trim()
+                    ? `Break my model for "${current.title}":\n\n${draft.trim()}\n\nHunt hidden assumptions, edge cases, counterexamples, and broken causal steps.`
+                    : `I want to run Break My Model (Reverse Feynman) on "${current.title}". Ask me to explain the mechanism from scratch, then tear apart any weak assumptions or edge cases.`;
+                  hertaActions.sendMessage(prompt, { breakMyModelOverride: true });
+                }}
+                title="Reverse Feynman adversarial peer-review with Herta"
+                className="btn !py-1 !px-2.5 !text-[11px] !text-rose-200 !border-rose-500/40 cursor-pointer"
+              >
+                🧪 Break Model
+              </button>
+              <button
+                type="button"
                 onClick={() => vaultActions.setModal('panic-sheet')}
                 title="Open printable A4 Panic Sheet"
                 className="btn !py-1 !px-2.5 !text-[11px] cursor-pointer"

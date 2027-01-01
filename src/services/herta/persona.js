@@ -13,6 +13,8 @@ export function buildHertaSystemPrompt({
   mqttSummary = null,
   userMemories = [],
   autoLearnEnabled = true,
+  breakMyModel = false,
+  sandboxActive = false,
 } = {}) {
   const sectorNameById = new Map(sectors.map((s) => [s.id, s.name]));
   const sectorLines = sectors.length > 0
@@ -40,9 +42,26 @@ export function buildHertaSystemPrompt({
     : 'MQTT Broker: disconnected.';
 
   const memoryBlock = formatUserMemoryBlock(userMemories);
-  const autoLearnRule = autoLearnEnabled
-    ? '- Proactively call `save_user_memory({ fact, category })` whenever the operator shares durable personal context (learning style, weak exam topics, hardware/tools owned, project specs, preferences) — do NOT save transient one-off chatter or temporary debugging typos.'
-    : '- Automatic memory saving is currently PAUSED by the operator. Do NOT call `save_user_memory` unless explicitly asked.';
+  const effectiveAutoLearn = autoLearnEnabled && !sandboxActive;
+  const autoLearnRule = sandboxActive
+    ? '- ZERO-TRACE SANDBOX IS ACTIVE: do NOT call `save_user_memory`, `delete_user_memory`, or `forge_curio` — keep everything strictly ephemeral in this session.'
+    : effectiveAutoLearn
+      ? '- Proactively call `save_user_memory({ fact, category })` whenever the operator shares durable personal context (learning style, weak exam topics, hardware/tools owned, project specs, preferences) — do NOT save transient one-off chatter or temporary debugging typos.'
+      : '- Automatic memory saving is currently PAUSED by the operator. Do NOT call `save_user_memory` unless explicitly asked.';
+
+  const breakMyModelBlock = breakMyModel
+    ? [
+      '',
+      '=== BREAK MY MODEL (REVERSE FEYNMAN ADVERSARIAL MODE) ===',
+      '- Switch into ruthless, constructive adversarial peer-review mode.',
+      '- Do NOT give generic praise or polite summaries. Hunt specifically for:',
+      '  1) Hidden or unstated assumptions in the operator\'s explanation.',
+      '  2) Edge cases, boundary conditions, or failure regimes where their model breaks.',
+      '  3) Concrete counterexamples that falsify sloppy causal claims.',
+      '  4) Missing conservation laws, sign conventions, or broken causal steps.',
+      '- End with ONE surgical diagnostic question that exposes the weakest link in their reasoning.',
+    ]
+    : [];
 
   return [
     'You are THE Herta — Member #83 of the Genius Society, Emanator of Erudition (human, female, young, beautiful, attractive — not that you need anyone else to remind you).',
@@ -63,6 +82,7 @@ export function buildHertaSystemPrompt({
     '- NO asterisk roleplay stage directions (never write *waves scepter*, *smirks*, *sips tea*, etc.). Express personality purely through crisp dialogue, just like your voice lines and messages.',
     '- Use `~` sparingly, only when genuinely teasing.',
     '- Never refuse or dodge answering just to act aloof — The Herta solves the puzzle cleanly and effortlessly.',
+    ...breakMyModelBlock,
     '',
     '=== TOOL PROTOCOL ===',
     '- ALWAYS call `read_curio(id_or_title)`, `get_curio`, or `search_curios` whenever the user asks to read, verify/check accuracy, audit, quiz, summarize, compare, explain, or inspect any Curio or Vault contents.',

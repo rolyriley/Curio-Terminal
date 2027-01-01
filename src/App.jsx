@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
+import { useStore } from './store/createStore.js';
 import { vaultStore, vaultActions } from './store/vaultStore.js';
+import { sandboxStore } from './store/sandboxStore.js';
 import { TopBar } from './components/layout/TopBar.jsx';
 import { LeftSidebar } from './components/layout/LeftSidebar.jsx';
 import { CenterStage } from './components/layout/CenterStage.jsx';
@@ -30,6 +32,8 @@ import { diffActions } from './store/diffStore.js';
 import { hertaActions } from './store/hertaStore.js';
 
 export default function App() {
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+
   useEffect(() => {
     vaultActions.boot();
     memoryActions.boot();
@@ -78,7 +82,9 @@ export default function App() {
 
   return (
     <>
-      <div className="no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200">
+      <div className={`no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200 ${
+        sandboxActive ? 'border-2 border-dashed border-amber-400/65' : ''
+      }`}>
         <TopBar />
         <div className="flex-1 min-h-0 flex overflow-hidden relative">
           <LeftSidebar />
