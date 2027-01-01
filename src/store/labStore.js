@@ -6,6 +6,13 @@ import {
   deleteModelRecord, updateModelMeta, toModelRef,
 } from '../services/modelStorage.js';
 import { createCalibrationStlBuffer } from '../components/lab/hologramMaterial.js';
+import { DEFAULT_BUILD_VOLUME, checkBuildEnvelope } from '../lib/labGeometry.js';
+
+const clampEnv = (v) => {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return 256;
+  return Math.max(10, Math.min(2000, n));
+};
 
 export const labStore = createStore({
   activeModel: null,
@@ -17,20 +24,33 @@ export const labStore = createStore({
   autoRotate: true,
   gridVisible: true,
   resetCameraTick: 0,
+  // Engineering tools
+  clipEnabled: false,
+  clipAxis: 'y',
+  clipPercent: 50,
+  envelopeVisible: false,
+  buildEnvelope: { ...DEFAULT_BUILD_VOLUME },
+  measureMode: false,
+  measurePoints: [],
+  measureResult: null,
+  measureClearTick: 0,
+  clipCoordMm: 0,
   loading: false,
   error: null,
 });
 
 let captureCallback = null;
+let triViewCaptureCallback = null;
 let latestRequestSeq = 0;
 const set = (p) => labStore.setState(p);
 const get = () => labStore.getState();
 
-function waitForCapture(timeoutMs = 1000) {
+function waitForCallback(getter, timeoutMs = 1000) {
   return new Promise((resolve) => {
     const start = Date.now();
     const tick = () => {
-      if (captureCallback) return resolve(captureCallback);
+      const cb = getter();
+      if (cb) return resolve(cb);
       if (Date.now() - start >= timeoutMs) return resolve(null);
       setTimeout(tick, 40);
     };
@@ -38,11 +58,51 @@ function waitForCapture(timeoutMs = 1000) {
   });
 }
 
+function buildCaptureMetadata(active) {
+  const s = get();
+  const envelopeCheck = active?.meta?.dimensions
+    ? checkBuildEnvelope(active.meta.dimensions, s.buildEnvelope)
+    : null;
+  return {
+    name: active.name,
+    format: active.format,
+    sizeBytes: active.sizeBytes,
+    renderMode: s.renderMode,
+    ...(active.meta || {}),
+    clipPlane: s.clipEnabled ? { axis: s.clipAxis, percent: s.clipPercent, coordMm: s.clipCoordMm } : null,
+    buildEnvelope: s.envelopeVisible ? { ...s.buildEnvelope, fits: envelopeCheck?.fits ?? true, exceededAxes: envelopeCheck?.exceededAxes || [] } : null,
+    measurement: s.measureResult ? { ...s.measureResult } : null,
+  };
+}
+
 export const labActions = {
   setRenderMode: (renderMode) => set({ renderMode }),
   toggleAutoRotate: () => set((s) => ({ autoRotate: !s.autoRotate })),
   toggleGrid: () => set((s) => ({ gridVisible: !s.gridVisible })),
   triggerResetCamera: () => set((s) => ({ resetCameraTick: s.resetCameraTick + 1 })),
+  toggleClip: () => set((s) => ({ clipEnabled: !s.clipEnabled })),
+  setClipAxis: (axis) => set({ clipAxis: axis === 'x' || axis === 'z' ? axis : 'y' }),
+  setClipPercent: (percent) => set({ clipPercent: Math.max(0, Math.min(100, Number(percent) || 0)) }),
+  setClipCoordMm: (coordMm) => set({ clipCoordMm: Number.isFinite(Number(coordMm)) ? Number(coordMm) : 0 }),
+  toggleEnvelope: () => set((s) => ({ envelopeVisible: !s.envelopeVisible })),
+  setBuildEnvelope: (patch) => set((s) => ({
+    buildEnvelope: {
+      x: patch?.x !== undefined ? clampEnv(patch.x) : s.buildEnvelope.x,
+      y: patch?.y !== undefined ? clampEnv(patch.y) : s.buildEnvelope.y,
+      z: patch?.z !== undefined ? clampEnv(patch.z) : s.buildEnvelope.z,
+    },
+  })),
+  resetBuildEnvelope: () => set({ buildEnvelope: { ...DEFAULT_BUILD_VOLUME } }),
+  toggleMeasureMode: () => set((s) => ({ measureMode: !s.measureMode })),
+  setMeasureState: (measurePoints, measureResult) => set({
+    measurePoints: Array.isArray(measurePoints) ? measurePoints : [],
+    measureResult: measureResult || null,
+  }),
+  clearMeasurement: () => set((s) => ({
+    measurePoints: [],
+    measureResult: null,
+    measureClearTick: s.measureClearTick + 1,
+  })),
   clearMissingPrompt: () => set({ missingModelPrompt: null }),
   clearError: () => set({ error: null }),
   reportError: (msg) => {
@@ -51,6 +111,7 @@ export const labActions = {
     vaultActions.toast(text, 'error');
   },
   registerCapture: (fn) => { captureCallback = fn; },
+  registerTriViewCapture: (fn) => { triViewCaptureCallback = fn; },
 
   async refreshSavedModels() {
     try {
@@ -73,6 +134,8 @@ export const labActions = {
         activeBuffer: rec.buffer,
         loadSeq: req,
         missingModelPrompt: null,
+        measurePoints: [],
+        measureResult: null,
         loading: false,
       });
       await labActions.refreshSavedModels();
@@ -102,6 +165,8 @@ export const labActions = {
         activeBuffer: rec.buffer,
         loadSeq: req,
         missingModelPrompt: null,
+        measurePoints: [],
+        measureResult: null,
         loading: false,
       });
       return rec;
@@ -129,6 +194,8 @@ export const labActions = {
         activeBuffer: rec.buffer,
         loadSeq: req,
         missingModelPrompt: null,
+        measurePoints: [],
+        measureResult: null,
         loading: false,
       });
       await labActions.refreshSavedModels();
@@ -157,7 +224,7 @@ export const labActions = {
 
   async deleteSavedModel(id) {
     await deleteModelRecord(id);
-    if (get().activeModel?.id === id) set({ activeModel: null, activeBuffer: null });
+    if (get().activeModel?.id === id) set({ activeModel: null, activeBuffer: null, measurePoints: [], measureResult: null });
     await labActions.refreshSavedModels();
     vaultActions.toast('Removed local 3D model cache.', 'info');
   },
@@ -183,7 +250,7 @@ export const labActions = {
     if (!active) return null;
     if (!captureCallback) {
       vaultActions.setCenterTab('lab');
-      await waitForCapture(1000);
+      await waitForCallback(() => captureCallback, 1000);
     }
     if (!captureCallback) return null;
     const dataUrl = captureCallback();
@@ -192,13 +259,25 @@ export const labActions = {
     return {
       dataUrl,
       base64,
-      metadata: {
-        name: active.name,
-        format: active.format,
-        sizeBytes: active.sizeBytes,
-        renderMode: get().renderMode,
-        ...(active.meta || {}),
-      },
+      metadata: buildCaptureMetadata(active),
+    };
+  },
+
+  async captureTriView() {
+    const active = get().activeModel;
+    if (!active) return null;
+    if (!triViewCaptureCallback) {
+      vaultActions.setCenterTab('lab');
+      await waitForCallback(() => triViewCaptureCallback, 1000);
+    }
+    if (!triViewCaptureCallback) return null;
+    const dataUrl = triViewCaptureCallback();
+    if (!dataUrl) return null;
+    const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+    return {
+      dataUrl,
+      base64,
+      metadata: buildCaptureMetadata(active),
     };
   },
 };

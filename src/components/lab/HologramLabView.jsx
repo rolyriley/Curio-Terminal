@@ -1,10 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { labStore, labActions } from '../../store/labStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { updateSettings } from '../../services/settings.js';
 import { toModelRef } from '../../services/modelStorage.js';
+import { checkBuildEnvelope } from '../../lib/labGeometry.js';
 import { ThreeViewport } from './ThreeViewport.jsx';
 
 const formatBytes = (b) => {
@@ -24,6 +25,16 @@ export function HologramLabView() {
   const autoRotate = useStore(labStore, (s) => s.autoRotate);
   const gridVisible = useStore(labStore, (s) => s.gridVisible);
   const resetTick = useStore(labStore, (s) => s.resetCameraTick);
+  const clipEnabled = useStore(labStore, (s) => s.clipEnabled);
+  const clipAxis = useStore(labStore, (s) => s.clipAxis);
+  const clipPercent = useStore(labStore, (s) => s.clipPercent);
+  const clipCoordMm = useStore(labStore, (s) => s.clipCoordMm);
+  const envelopeVisible = useStore(labStore, (s) => s.envelopeVisible);
+  const buildEnvelope = useStore(labStore, (s) => s.buildEnvelope);
+  const measureMode = useStore(labStore, (s) => s.measureMode);
+  const measurePoints = useStore(labStore, (s) => s.measurePoints);
+  const measureResult = useStore(labStore, (s) => s.measureResult);
+  const measureClearTick = useStore(labStore, (s) => s.measureClearTick);
   const loading = useStore(labStore, (s) => s.loading);
   const error = useStore(labStore, (s) => s.error);
   const curios = useStore(vaultStore, (s) => s.curios);
@@ -32,8 +43,16 @@ export function HologramLabView() {
   const [dragging, setDragging] = useState(false);
   const [linkTargetId, setLinkTargetId] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendingTri, setSendingTri] = useState(false);
   const fileRef = useRef(null);
   const reattachRef = useRef(null);
+
+  const meta = activeModel?.meta;
+  const envelopeCheck = useMemo(
+    () => (meta?.dimensions ? checkBuildEnvelope(meta.dimensions, buildEnvelope) : { fits: true, exceededAxes: [], overflow: { x: 0, y: 0, z: 0 } }),
+    [meta?.dimensions, buildEnvelope],
+  );
+  const envelopeExceeds = Boolean(meta?.dimensions && !envelopeCheck.fits);
 
   const onDragOver = (e) => {
     e.preventDefault();
@@ -60,6 +79,27 @@ export function HologramLabView() {
     vaultActions.toast(`Linked ${activeModel.name} to Curio & Knowledge Graph.`, 'success');
   };
 
+  const formatMetadataBlock = (m, label = '3D HOLOGRAM LAB TELEMETRY') => {
+    const dims = m.dimensions ? `${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm` : 'unknown';
+    const lines = [
+      `[${label}]`,
+      `Model: ${m.name} (${String(m.format).toUpperCase()}, ${formatBytes(m.sizeBytes)})`,
+      `Bounding Box: ${dims}`,
+      `Triangles: ${m.triangles?.toLocaleString?.() ?? 'unknown'} | Vertices: ${m.vertices?.toLocaleString?.() ?? 'unknown'} | Meshes: ${m.meshes ?? 'unknown'}`,
+      `Render Mode: ${m.renderMode}`,
+    ];
+    if (m.clipPlane) {
+      lines.push(`Cross-Section Clip: ${m.clipPlane.axis.toUpperCase()} axis @ ${m.clipPlane.coordMm} mm (${m.clipPlane.percent}%)`);
+    }
+    if (m.buildEnvelope) {
+      lines.push(`Build Envelope: ${m.buildEnvelope.x}×${m.buildEnvelope.y}×${m.buildEnvelope.z} mm (${m.buildEnvelope.fits ? 'FITS' : `EXCEEDS ${m.buildEnvelope.exceededAxes.join('/')}`})`);
+    }
+    if (m.measurement) {
+      lines.push(`2-Point Ruler: ${m.measurement.distanceMm} mm (ΔX ${m.measurement.dx}, ΔY ${m.measurement.dy}, ΔZ ${m.measurement.dz})`);
+    }
+    return lines.join('\n');
+  };
+
   const handleSendToHerta = async () => {
     if (!activeModel) return vaultActions.toast('Load a .stl/.glb model first.', 'warn');
     if (hertaStore.getState().isStreaming) {
@@ -69,9 +109,7 @@ export function HologramLabView() {
     try {
       const capture = await labActions.captureActiveView();
       if (!capture) return vaultActions.toast('Could not capture 3D viewport.', 'error');
-      const m = capture.metadata;
-      const dims = m.dimensions ? `${m.dimensions.x} × ${m.dimensions.y} × ${m.dimensions.z} mm` : 'unknown';
-      const metadataText = `[3D HOLOGRAM LAB TELEMETRY]\nModel: ${m.name} (${String(m.format).toUpperCase()}, ${formatBytes(m.sizeBytes)})\nBounding Box: ${dims}\nTriangles: ${m.triangles?.toLocaleString?.() ?? 'unknown'} | Vertices: ${m.vertices?.toLocaleString?.() ?? 'unknown'} | Meshes: ${m.meshes ?? 'unknown'}\nRender Mode: ${m.renderMode}`;
+      const metadataText = formatMetadataBlock(capture.metadata);
       updateSettings({ ui: { dockOpen: true } });
       const sendPromise = hertaActions.sendMessage(
         'Inspect this rendered 3D model view and geometry telemetry. Give me a crisp first-principles DFM, structural stiffness, printability, and stress-concentration critique.',
@@ -87,7 +125,32 @@ export function HologramLabView() {
     }
   };
 
-  const meta = activeModel?.meta;
+  const handleTriViewToHerta = async () => {
+    if (!activeModel) return vaultActions.toast('Load a .stl/.glb model first.', 'warn');
+    if (hertaStore.getState().isStreaming) {
+      return vaultActions.toast('The Herta is still responding — wait a moment or click Stop.', 'warn');
+    }
+    setSendingTri(true);
+    try {
+      const capture = await labActions.captureTriView();
+      if (!capture) return vaultActions.toast('Could not capture tri-view composite.', 'error');
+      const metadataText = formatMetadataBlock(capture.metadata, '3D HOLOGRAM LAB TRI-VIEW (ISO / TOP / SIDE)');
+      updateSettings({ ui: { dockOpen: true } });
+      const sendPromise = hertaActions.sendMessage(
+        'Inspect this orthogonal tri-view composite (Isometric, Top, Side) plus geometry metadata. Evaluate print orientation, overhangs, wall proportions, symmetry, and DFM risks from first principles.',
+        { imageDataUrl: capture.dataUrl, metadataText },
+      );
+      sendPromise?.catch?.((err) => {
+        vaultActions.toast(`Failed to send tri-view: ${err?.message || err}`, 'error');
+      });
+    } catch (err) {
+      vaultActions.toast(`Failed to send tri-view: ${err?.message || err}`, 'error');
+    } finally {
+      setSendingTri(false);
+    }
+  };
+
+  const showToolsBar = clipEnabled || envelopeVisible || measureMode || measureResult;
 
   return (
     <div
@@ -115,6 +178,11 @@ export function HologramLabView() {
           </div>
           <button type="button" onClick={() => labActions.toggleAutoRotate()} className={`btn !py-1 !text-[10px] cursor-pointer ${autoRotate ? 'chip-active' : ''}`}>Orbit</button>
           <button type="button" onClick={() => labActions.toggleGrid()} className={`btn !py-1 !text-[10px] cursor-pointer ${gridVisible ? 'chip-active' : ''}`}>Grid</button>
+          <button type="button" onClick={() => labActions.toggleClip()} className={`btn !py-1 !text-[10px] cursor-pointer ${clipEnabled ? 'chip-active' : ''}`}>Clip</button>
+          <button type="button" onClick={() => labActions.toggleEnvelope()} className={`btn !py-1 !text-[10px] cursor-pointer ${envelopeVisible ? (envelopeExceeds ? 'btn-danger' : 'chip-active') : ''}`}>
+            Bed{envelopeVisible && envelopeExceeds ? ' !' : ''}
+          </button>
+          <button type="button" onClick={() => labActions.toggleMeasureMode()} className={`btn !py-1 !text-[10px] cursor-pointer ${measureMode ? '!border-amber-400/65 !bg-amber-500/15 !text-amber-200' : ''}`}>Measure</button>
           <button type="button" onClick={() => labActions.triggerResetCamera()} className="btn !py-1 !text-[10px] cursor-pointer">Reset</button>
         </div>
 
@@ -136,8 +204,16 @@ export function HologramLabView() {
           )}
           <button
             type="button"
+            onClick={handleTriViewToHerta}
+            disabled={!activeModel || sendingTri || sending || isHertaStreaming}
+            className="btn !py-1.5 !text-[11px] !border-cyan-400/45 !text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 cursor-pointer"
+          >
+            {sendingTri ? 'Capturing...' : 'Tri-View to Herta'}
+          </button>
+          <button
+            type="button"
             onClick={handleSendToHerta}
-            disabled={!activeModel || sending || isHertaStreaming}
+            disabled={!activeModel || sending || sendingTri || isHertaStreaming}
             className="btn btn-primary !py-1.5 !text-[11px] glow-cyan cursor-pointer"
           >
             {sending ? 'Capturing...' : 'Send View to Herta'}
@@ -145,6 +221,95 @@ export function HologramLabView() {
           <input ref={fileRef} type="file" accept=".stl,.glb,.gltf" className="hidden" onChange={(e) => { labActions.loadFile(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
       </div>
+
+      {/* Engineering Tools Secondary Bar */}
+      {showToolsBar && (
+        <div className="shrink-0 z-10 px-3 py-2 border-b border-slate-800/80 bg-void/90 flex flex-wrap items-center gap-3 text-[10px] font-mono">
+          {clipEnabled && (
+            <div className="flex flex-wrap items-center gap-1.5 pr-3 border-r border-slate-800">
+              <span className="text-cyan-300 font-bold uppercase">Section</span>
+              {['x', 'y', 'z'].map((ax) => (
+                <button
+                  key={ax}
+                  type="button"
+                  onClick={() => labActions.setClipAxis(ax)}
+                  className={`px-2 py-0.5 rounded border uppercase cursor-pointer ${clipAxis === ax ? 'chip-active' : 'bg-abyss border-slate-800 text-slate-400'}`}
+                >
+                  {ax}
+                </button>
+              ))}
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={clipPercent}
+                onChange={(e) => labActions.setClipPercent(Number(e.target.value))}
+                className="w-28 accent-cyan-400 cursor-pointer"
+                aria-label="Cross-section clip position"
+              />
+              <span className="text-slate-300 min-w-14">{clipCoordMm.toFixed(1)} mm</span>
+            </div>
+          )}
+
+          {envelopeVisible && (
+            <div className="flex flex-wrap items-center gap-1.5 pr-3 border-r border-slate-800">
+              <span className="text-violet-300 font-bold uppercase">Bed (mm)</span>
+              {['x', 'y', 'z'].map((ax) => (
+                <label key={ax} className="flex items-center gap-1 text-slate-400 uppercase">
+                  <span>{ax}</span>
+                  <input
+                    type="number"
+                    min={10}
+                    max={2000}
+                    value={buildEnvelope[ax]}
+                    onChange={(e) => labActions.setBuildEnvelope({ [ax]: e.target.value })}
+                    className="input-hud !w-14 !px-1.5 !py-0.5 !text-[10px] font-mono !rounded-md"
+                  />
+                </label>
+              ))}
+              <button
+                type="button"
+                onClick={() => labActions.resetBuildEnvelope()}
+                className="btn !px-1.5 !py-0.5 !text-[10px] cursor-pointer"
+                title="Reset to 256×256×256 mm"
+              >
+                256³
+              </button>
+              {envelopeExceeds && (
+                <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-200 font-bold">
+                  ⚠ EXCEEDS BED ({envelopeCheck.exceededAxes.join('/')})
+                </span>
+              )}
+            </div>
+          )}
+
+          {(measureMode || measureResult) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-amber-300 font-bold uppercase">Ruler</span>
+              {measureResult ? (
+                <span className="text-white">
+                  <strong className="text-amber-300">{measureResult.distanceMm} mm</strong>{' '}
+                  <span className="text-slate-400">(ΔX {measureResult.dx}, ΔY {measureResult.dy}, ΔZ {measureResult.dz})</span>
+                </span>
+              ) : (
+                <span className="text-slate-300">
+                  {measurePoints.length === 0 ? 'Click point 1 on mesh' : 'Click point 2 on mesh'}
+                </span>
+              )}
+              {(measurePoints.length > 0 || measureResult) && (
+                <button
+                  type="button"
+                  onClick={() => labActions.clearMeasurement()}
+                  className="btn !px-1.5 !py-0.5 !text-[10px] cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Error Banner */}
       {error && (
@@ -189,6 +354,14 @@ export function HologramLabView() {
             autoRotate={autoRotate}
             gridVisible={gridVisible}
             resetCameraTick={resetTick}
+            clipEnabled={clipEnabled}
+            clipAxis={clipAxis}
+            clipPercent={clipPercent}
+            envelopeVisible={envelopeVisible}
+            buildEnvelope={buildEnvelope}
+            envelopeExceeds={envelopeExceeds}
+            measureMode={measureMode}
+            measureClearTick={measureClearTick}
           />
         ) : (
           <div className="h-full flex items-center justify-center p-6">
@@ -200,7 +373,7 @@ export function HologramLabView() {
                 <span className="hud-label text-cyan-300">Holographic Engineering Lab</span>
                 <h2 className="text-lg font-extrabold text-white">Drop CAD Mesh (.STL / .GLB / .GLTF)</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Fusion 360 exports load strictly in your browser (IndexedDB). Switch between Solid, Wireframe, and Fresnel Hologram shaders, inspect dimensions in mm, and send snapshots to Herta for DFM critique.
+                  Fusion 360 exports load strictly in your browser (IndexedDB). Inspect cross-sections, print-bed build volume, 2-point measurements, and send tri-view snapshots to Herta for DFM critique.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
@@ -228,6 +401,11 @@ export function HologramLabView() {
                   <span>{meta.vertices.toLocaleString()} verts</span>
                   <span>{formatBytes(activeModel.sizeBytes)}</span>
                 </div>
+                {envelopeVisible && envelopeExceeds && (
+                  <div className="pt-1 text-[10px] text-rose-300 font-bold">
+                    ⚠ Exceeds {buildEnvelope.x}×{buildEnvelope.y}×{buildEnvelope.z} mm ({envelopeCheck.exceededAxes.join('/')})
+                  </div>
+                )}
               </>
             ) : (
               <div className="text-[10px] text-slate-400">{loading ? 'Parsing geometry...' : 'Computing bounding box...'}</div>

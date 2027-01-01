@@ -17,10 +17,15 @@ const HOLO_FRAG = `
   uniform float uTime;
   uniform vec3 uColorCore;
   uniform vec3 uColorRim;
+  uniform float uClipEnabled;
+  uniform vec4 uClipPlane;
   varying vec3 vNormal;
   varying vec3 vViewPos;
   varying vec3 vWorldPos;
   void main() {
+    if (uClipEnabled > 0.5 && dot(vWorldPos, uClipPlane.xyz) + uClipPlane.w < 0.0) {
+      discard;
+    }
     vec3 normal = normalize(vNormal);
     vec3 viewDir = normalize(vViewPos);
     float ndv = abs(dot(normal, viewDir));
@@ -42,6 +47,8 @@ export function createHologramMaterial() {
       uTime: { value: 0 },
       uColorCore: { value: new THREE.Color('#8b5cf6') },
       uColorRim: { value: new THREE.Color('#22d3ee') },
+      uClipEnabled: { value: 0.0 },
+      uClipPlane: { value: new THREE.Vector4(0, -1, 0, 0) },
     },
     vertexShader: HOLO_VERT,
     fragmentShader: HOLO_FRAG,
@@ -83,6 +90,37 @@ export function applyRenderMode(rootGroup, mode, originalMaterialsMap, sharedMat
     } else {
       child.material = originalMaterialsMap.get(child.uuid) || sharedMats.solid;
     }
+  });
+}
+
+function updateMaterialClip(mat, originalSidesMap, enabled, plane) {
+  if (!mat) return;
+  if (!originalSidesMap.has(mat.uuid)) {
+    originalSidesMap.set(mat.uuid, mat.side);
+  }
+  const prevEnabled = Boolean(mat.clippingPlanes && mat.clippingPlanes.length > 0);
+  mat.clippingPlanes = enabled ? [plane] : [];
+  mat.clipShadows = enabled;
+  mat.side = enabled ? THREE.DoubleSide : originalSidesMap.get(mat.uuid);
+  if (prevEnabled !== enabled) mat.needsUpdate = true;
+}
+
+export function applyClippingToGroup(rootGroup, sharedMats, originalSidesMap, { enabled, plane }) {
+  if (sharedMats?.hologram?.uniforms) {
+    sharedMats.hologram.uniforms.uClipEnabled.value = enabled ? 1.0 : 0.0;
+    sharedMats.hologram.uniforms.uClipPlane.value.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+  }
+  updateMaterialClip(sharedMats?.solid, originalSidesMap, enabled, plane);
+  updateMaterialClip(sharedMats?.wireframe, originalSidesMap, enabled, plane);
+  if (!rootGroup) return;
+  rootGroup.traverse((child) => {
+    if (!child.isMesh) return;
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    mats.forEach((mat) => {
+      if (mat && mat !== sharedMats?.hologram) {
+        updateMaterialClip(mat, originalSidesMap, enabled, plane);
+      }
+    });
   });
 }
 
