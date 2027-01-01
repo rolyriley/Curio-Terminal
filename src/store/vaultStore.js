@@ -6,6 +6,7 @@ import {
 import { COLOR_STYLES, getLevelFromXP, getRankName } from '../lib/constants.js';
 import { playSFX, setAudioEnabled } from '../lib/audio.js';
 import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
+import { computeSmoothedSchedule } from '../lib/decayForecast.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -177,6 +178,7 @@ export const vaultActions = {
       tags,
       linkedIds,
       modelRef: input.modelRef || null,
+      equationConfig: input.equationConfig || null,
       origin: input.origin === 'herta' ? 'herta' : 'manual',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -329,6 +331,29 @@ export const vaultActions = {
     set({ curios: next, repairCombo: 0 });
     updated.forEach((c) => CloudSync.saveCurio(c));
     toast('All drillable Curios reset for pre-exam sweep.', 'warn');
+  },
+
+  smoothBacklog(dailyCap) {
+    const plan = computeSmoothedSchedule(get().curios, { dailyCap });
+    if (plan.movedCount === 0) {
+      toast('Review schedule is already within your daily cap.', 'info');
+      return plan;
+    }
+    const updateById = new Map(plan.updates.map((u) => [u.id, u.nextReviewAt]));
+    const now = Date.now();
+    const changed = [];
+    const next = get().curios.map((c) => {
+      if (!updateById.has(c.id)) return c;
+      // Preserve intervalDays, easeFactor, status, streak — shift ONLY nextReviewAt.
+      const updated = { ...c, nextReviewAt: updateById.get(c.id), updatedAt: now };
+      changed.push(updated);
+      return updated;
+    });
+    set({ curios: next });
+    changed.forEach((c) => CloudSync.saveCurio(c));
+    playSFX('click');
+    toast(`Smoothed ${plan.movedCount} card${plan.movedCount === 1 ? '' : 's'} (peak ${plan.beforePeak} → ${plan.afterPeak}/day).`, 'success');
+    return plan;
   },
 
   wipeVault() {

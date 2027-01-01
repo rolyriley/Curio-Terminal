@@ -69,6 +69,9 @@ export const DEFAULT_SETTINGS = {
     clientId: '',
     autoConnect: false,
   },
+  study: {
+    dailyReviewCap: 20,
+  },
   ui: {
     sidebarOpen: true,
     dockOpen: true,
@@ -96,6 +99,7 @@ function normalizeFallbackChain(rawChain) {
 function mergeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const mqtt = src.mqtt && typeof src.mqtt === 'object' ? src.mqtt : {};
+  const study = src.study && typeof src.study === 'object' ? src.study : {};
   const ui = src.ui && typeof src.ui === 'object' ? src.ui : {};
   const failover = src.failover && typeof src.failover === 'object' ? src.failover : {};
   const topics = Array.isArray(mqtt.topics)
@@ -105,6 +109,8 @@ function mergeSettings(raw) {
   const geminiModel = !rawModel || RETIRED_GEMINI_MODELS.has(rawModel)
     ? DEFAULT_GEMINI_MODEL
     : rawModel;
+  const rawCap = Math.floor(Number(study.dailyReviewCap));
+  const dailyReviewCap = Number.isFinite(rawCap) && rawCap >= 1 ? Math.min(500, rawCap) : 20;
   return {
     geminiApiKey: typeof src.geminiApiKey === 'string' ? src.geminiApiKey : '',
     geminiModel,
@@ -124,6 +130,9 @@ function mergeSettings(raw) {
       topics,
       clientId: typeof mqtt.clientId === 'string' ? mqtt.clientId.trim() : '',
       autoConnect: Boolean(mqtt.autoConnect),
+    },
+    study: {
+      dailyReviewCap,
     },
     ui: {
       sidebarOpen: typeof ui.sidebarOpen === 'boolean'
@@ -170,6 +179,7 @@ export function updateSettings(patch) {
     ...patch,
     failover: patch?.failover ? { ...cur.failover, ...patch.failover } : cur.failover,
     mqtt: patch?.mqtt ? { ...cur.mqtt, ...patch.mqtt } : cur.mqtt,
+    study: patch?.study ? { ...cur.study, ...patch.study } : cur.study,
     ui: patch?.ui ? { ...cur.ui, ...patch.ui } : cur.ui,
   });
   settingsStore.setState(next);

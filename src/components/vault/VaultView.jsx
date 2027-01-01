@@ -145,6 +145,14 @@ export function VaultView() {
           </button>
           <button
             type="button"
+            onClick={() => vaultActions.setModal('concept-diff')}
+            title="Compare any two Curios side-by-side"
+            className="btn !py-1.5 cursor-pointer !text-violet-200 !border-violet-500/35"
+          >
+            ⇄ Diff Matrix
+          </button>
+          <button
+            type="button"
             onClick={() => vaultActions.setModal('panic-sheet')}
             title="Open printable A4 Panic Sheet"
             className="btn !py-1.5 cursor-pointer !text-cyan-200 !border-cyan-500/35"

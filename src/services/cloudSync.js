@@ -24,6 +24,7 @@ import {
 } from './herta/chatModel.js';
 import { normalizeMemoryDoc } from './herta/memoryModel.js';
 import { normalizeInboxItem, toFirestoreInboxItem, sortInboxItems } from './inbox/inboxModel.js';
+import { normalizeConceptDiff, toFirestoreConceptDiff, sortConceptDiffs } from './diff/diffModel.js';
 
 let fbAuth = null;
 let fbDb = null;
@@ -229,6 +230,29 @@ export const CloudSync = {
   }),
 
   deleteScratchInboxItem: safe('Delete scratch inbox item', (id) => id && deleteDoc(userDoc('scratchInbox', id))),
+
+  // --- Concept Diff Matrix (artifacts/{APP_ID}/users/{uid}/conceptDiffs/{diffId}) ---
+  listenConceptDiffs(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userCol('conceptDiffs'),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeConceptDiff({ ...d.data(), id: d.id }))
+          .filter((it) => it.id);
+        onData(sortConceptDiffs(items));
+      },
+      (err) => console.error('Concept diffs sync error:', err),
+    );
+  },
+
+  saveConceptDiff: safe('Save concept diff', (diff) => {
+    if (!diff?.id) return null;
+    const clean = toFirestoreConceptDiff(diff);
+    return setDoc(userDoc('conceptDiffs', diff.id), clean);
+  }),
+
+  deleteConceptDiff: safe('Delete concept diff', (id) => id && deleteDoc(userDoc('conceptDiffs', id))),
 
   wipeAllData: safe('Wipe cloud data', () => Promise.all([
     clearCollection('sectors'), clearCollection('curios'), clearCollection('queue'), clearCollection('countdowns'),

@@ -17,6 +17,7 @@ import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx
 import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
 import { ScratchInboxModal } from './components/modals/ScratchInboxModal.jsx';
 import { PanicSheetModal } from './components/modals/PanicSheetModal.jsx';
+import { ConceptDiffModal } from './components/modals/ConceptDiffModal.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
@@ -25,6 +26,7 @@ import { labActions } from './store/labStore.js';
 import { mqttStore, mqttActions } from './store/mqttStore.js';
 import { memoryActions } from './store/memoryStore.js';
 import { inboxActions } from './store/inboxStore.js';
+import { diffActions } from './store/diffStore.js';
 import { hertaActions } from './store/hertaStore.js';
 
 export default function App() {
@@ -32,6 +34,7 @@ export default function App() {
     vaultActions.boot();
     memoryActions.boot();
     inboxActions.boot();
+    diffActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -100,6 +103,7 @@ export default function App() {
         <CommandPaletteModal />
         <MemoryManagerModal />
         <ScratchInboxModal />
+        <ConceptDiffModal />
         <ExamPaceStrip />
         <ToastStack />
       </div>

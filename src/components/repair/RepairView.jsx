@@ -6,6 +6,10 @@ import { isCurioDue, computeSm2Review, formatIntervalLabel, formatDueBadge } fro
 import { RichText } from '../common/RichText.jsx';
 import { RichMathText } from '../common/RichMathText.js';
 import { SketchPad } from '../common/SketchPad.jsx';
+import { EquationSandbox } from '../common/EquationSandbox.jsx';
+import { DecayForecastChart } from '../common/DecayForecastChart.jsx';
+import { lintRecallAnswer } from '../../lib/answerLinter.js';
+import { diffActions } from '../../store/diffStore.js';
 import { hertaActions } from '../../store/hertaStore.js';
 import { updateSettings } from '../../services/settings.js';
 
@@ -74,6 +78,10 @@ export function RepairView() {
   }, [pool.length, sectorFilter, repairCurioId]);
 
   const current = pool.find((c) => c.id === repairCurioId) || duePool[0] || pool[0] || null;
+  const lintResult = useMemo(
+    () => (mode === 'type' && draft.trim() ? lintRecallAnswer(draft, current?.examSpec || '') : { warnings: [] }),
+    [mode, draft, current?.examSpec],
+  );
 
   const handleGrade = (rating) => {
     if (!current) return;
@@ -262,7 +270,17 @@ export function RepairView() {
                 <h2 className="text-xl sm:text-2xl font-extrabold text-white break-words">{current.title}</h2>
               </div>
               {!commuteFullscreen && (
-                <button type="button" onClick={() => pickNext(true)} className="btn cursor-pointer shrink-0">Skip →</button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => diffActions.pinForDiff(current.id)}
+                    title="Pin current Curio to Concept Diff Matrix"
+                    className="btn !text-violet-200 !border-violet-500/35 cursor-pointer"
+                  >
+                    ⇄ Diff
+                  </button>
+                  <button type="button" onClick={() => pickNext(true)} className="btn cursor-pointer">Skip →</button>
+                </div>
               )}
             </div>
 
@@ -329,8 +347,8 @@ export function RepairView() {
                       </div>
                     )}
 
-                    <div>
-                      <label className="hud-label block mb-1.5">Your Cold-Recall Output</label>
+                    <div className="space-y-1.5">
+                      <label className="hud-label block">Your Cold-Recall Output</label>
                       <textarea
                         rows={4}
                         value={draft}
@@ -338,6 +356,20 @@ export function RepairView() {
                         placeholder="Type the formula, units, definition, or steps from blank memory... ($LaTeX$ supported)"
                         className="input-hud font-mono"
                       />
+                      {lintResult.warnings.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5" aria-live="polite">
+                          {lintResult.warnings.map((w, i) => (
+                            <span
+                              key={`${w.code}-${i}`}
+                              title={w.detail}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-950/55 border border-amber-500/45 text-[10px] font-mono text-amber-200"
+                            >
+                              <span>⚠</span>
+                              <span>{w.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
@@ -368,6 +400,8 @@ export function RepairView() {
                       <RichText text={current.examSpec} className="text-sm font-mono text-cyan-100" />
                     </div>
                   )}
+
+                  {current.equationConfig && <EquationSandbox config={current.equationConfig} compact />}
 
                   <div className="p-4 rounded-xl bg-violet-950/20 border border-violet-500/25 space-y-1">
                     <p className="hud-label">First-Principles Lore</p>
@@ -404,6 +438,8 @@ export function RepairView() {
           </>
         )}
       </div>
+
+      {!commuteFullscreen && <DecayForecastChart compact />}
     </div>
   );
 }

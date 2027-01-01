@@ -1,6 +1,7 @@
 import React from 'react';
 import { getSectorStyle, TEMPLATES, UNASSIGNED_SECTOR } from '../../lib/constants.js';
 import { RichMathText } from '../common/RichMathText.js';
+import { diffActions } from '../../store/diffStore.js';
 
 export function CurioCard({ curio, sector, onInspect }) {
   const sec = sector || UNASSIGNED_SECTOR;
@@ -75,9 +76,22 @@ export function CurioCard({ curio, sector, onInspect }) {
             <span className="text-[10px] font-mono text-slate-500">{tpl.icon} {tpl.name}</span>
           )}
         </div>
-        <span className="text-[10px] font-mono text-slate-500 shrink-0">
-          {curio.streak > 0 ? `🔥 ${curio.streak}` : 'Inspect →'}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              diffActions.pinForDiff(curio.id);
+            }}
+            title="Pin to Concept Diff Matrix"
+            className="px-1.5 py-0.5 rounded bg-void/90 hover:bg-violet-500/20 border border-slate-800 hover:border-violet-400/50 text-[9px] font-mono text-slate-400 hover:text-cyan-200 cursor-pointer"
+          >
+            ⇄ Diff
+          </button>
+          <span className="text-[10px] font-mono text-slate-500">
+            {curio.streak > 0 ? `🔥 ${curio.streak}` : 'Inspect →'}
+          </span>
+        </div>
       </div>
     </article>
   );

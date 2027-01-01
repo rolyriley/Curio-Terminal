@@ -12,6 +12,7 @@
  */
 import { COLOR_STYLES, TEMPLATES, RARITIES } from './constants.js';
 import { stripBase64ImagesForStorage } from './imageAttach.js';
+import { normalizeEquationConfig } from './safeMathParser.js';
 
 export const SCHEMA_VERSION = 3;
 export const BACKUP_SCHEMA_ID = 'curio-terminal';
@@ -20,7 +21,7 @@ const LEGACY_CURIO_KEYS = [
   'title', 'sectorId', 'template', 'rarity', 'status', 'drillable', 'streak', 'pinned',
   'lore', 'examSpec', 'negativeTrap', 'tags', 'linkedIds', 'createdAt',
 ];
-const EXT_CURIO_KEYS = ['modelRef', 'updatedAt', 'origin', 'schemaVersion', 'nextReviewAt', 'intervalDays', 'easeFactor'];
+const EXT_CURIO_KEYS = ['modelRef', 'updatedAt', 'origin', 'schemaVersion', 'nextReviewAt', 'intervalDays', 'easeFactor', 'equationConfig'];
 const KNOWN_CURIO_KEYS = new Set(['id', ...LEGACY_CURIO_KEYS, ...EXT_CURIO_KEYS]);
 const MODEL_FORMATS = ['stl', 'glb', 'gltf'];
 
@@ -118,6 +119,8 @@ export function normalizeCurio(raw, { strictId = false } = {}) {
     nextReviewAt: Number.isFinite(rawNextReview) && rawNextReview > 0 ? rawNextReview : null,
     intervalDays: Number.isFinite(rawInterval) && rawInterval >= 0 ? Math.round(rawInterval * 100) / 100 : 0,
     easeFactor: Number.isFinite(rawEase) && rawEase >= 1.3 ? Math.round(rawEase * 100) / 100 : 2.5,
+    // ---- Interactive Equation Sandbox extension (optional) ----
+    equationConfig: normalizeEquationConfig(c.equationConfig),
   };
 }
 
@@ -146,6 +149,8 @@ export function toFirestoreCurio(c) {
   const ref = normalizeModelRef(c.modelRef);
   if (ref) body.modelRef = stripUndefined(ref);
   if (c.origin === 'herta') body.origin = 'herta';
+  const eq = normalizeEquationConfig(c.equationConfig);
+  if (eq) body.equationConfig = eq;
   const nextReviewAt = Number(c.nextReviewAt);
   const intervalDays = Number(c.intervalDays);
   const easeFactor = Number(c.easeFactor);
