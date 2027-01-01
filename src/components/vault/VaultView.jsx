@@ -153,6 +153,14 @@ export function VaultView() {
           </button>
           <button
             type="button"
+            onClick={() => vaultActions.setModal('pack-export')}
+            title="Export sanitized .curio-pack.json or Obsidian .zip"
+            className="btn !py-1.5 cursor-pointer"
+          >
+            📦 Export Pack
+          </button>
+          <button
+            type="button"
             onClick={() => vaultActions.setModal('panic-sheet')}
             title="Open printable A4 Panic Sheet"
             className="btn !py-1.5 cursor-pointer !text-cyan-200 !border-cyan-500/35"

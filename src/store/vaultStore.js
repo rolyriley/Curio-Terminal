@@ -422,6 +422,16 @@ export const vaultActions = {
     return { format: norm.format, curiosCount: norm.curios.length, sectorsCount: norm.sectors.length };
   },
 
+  applyPackImport({ nextSectors = [], nextCurios = [], changedCurios = [], addedSectors = [] } = {}) {
+    set({
+      sectors: nextSectors,
+      curios: nextCurios,
+    });
+    addedSectors.forEach((s) => CloudSync.saveSector(s));
+    changedCurios.forEach((c) => CloudSync.saveCurio(c));
+    playSFX('forge');
+  },
+
   async signOutLocalReset() {
     await CloudSync.signOutUser();
     set({

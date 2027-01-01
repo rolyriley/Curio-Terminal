@@ -20,6 +20,8 @@ import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
 import { ScratchInboxModal } from './components/modals/ScratchInboxModal.jsx';
 import { PanicSheetModal } from './components/modals/PanicSheetModal.jsx';
 import { ConceptDiffModal } from './components/modals/ConceptDiffModal.jsx';
+import { PackExportModal } from './components/modals/PackExportModal.jsx';
+import { PackImportModal } from './components/modals/PackImportModal.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
@@ -110,6 +112,8 @@ export default function App() {
         <MemoryManagerModal />
         <ScratchInboxModal />
         <ConceptDiffModal />
+        <PackExportModal />
+        <PackImportModal />
         <ExamPaceStrip />
         <ToastStack />
       </div>

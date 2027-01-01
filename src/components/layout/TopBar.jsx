@@ -4,6 +4,7 @@ import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, formatMMSS } from '../../store/timerStore.js';
 import { inboxStore } from '../../store/inboxStore.js';
 import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
+import { offlineQueueStore, offlineQueue } from '../../services/offlineQueue.js';
 import { settingsStore, updateSettings, hasAnyConfiguredProvider } from '../../services/settings.js';
 import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
@@ -14,11 +15,13 @@ const SYNC_DOTS = {
   signedout: 'bg-slate-500',
   local: 'bg-amber-400',
   error: 'bg-rose-400',
+  offline: 'bg-rose-400',
 };
 
 export function TopBar() {
   const profile = useStore(vaultStore, (s) => s.profile);
   const syncStatus = useStore(vaultStore, (s) => s.syncStatus);
+  const offlineState = useStore(offlineQueueStore);
   const curios = useStore(vaultStore, (s) => s.curios);
   const pendingInbox = useStore(inboxStore, (s) => s.items.filter((it) => it.status === 'pending').length);
   const sandboxActive = useStore(sandboxStore, (s) => s.active);
@@ -37,6 +40,21 @@ export function TopBar() {
   const drillable = curios.filter((c) => c.drillable !== false);
   const repaired = drillable.filter((c) => c.status === 'repaired').length;
   const integrityPct = drillable.length > 0 ? Math.round((repaired / drillable.length) * 100) : null;
+
+  const pillDot = offlineState.syncing
+    ? SYNC_DOTS.syncing
+    : !offlineState.online
+      ? SYNC_DOTS.offline
+      : offlineState.pendingCount > 0
+        ? 'bg-amber-400'
+        : (SYNC_DOTS[syncStatus.key] || 'bg-slate-400');
+  const pillLabel = offlineState.syncing
+    ? 'Syncing…'
+    : !offlineState.online
+      ? `Offline${offlineState.pendingCount > 0 ? ` · ${offlineState.pendingCount} queued` : ''}`
+      : offlineState.pendingCount > 0
+        ? `Queued · ${offlineState.pendingCount}`
+        : syncStatus.label;
 
   return (
     <header className={`h-14 shrink-0 border-b backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30 ${
@@ -119,12 +137,15 @@ export function TopBar() {
 
         <button
           type="button"
-          onClick={() => vaultActions.setModal('account')}
-          title="Firebase Cloud Sync & Account"
+          onClick={() => {
+            if (offlineState.online && offlineState.pendingCount > 0) offlineQueue.flush();
+            else vaultActions.setModal('account');
+          }}
+          title={offlineState.pendingCount > 0 ? 'Click to retry queued offline sync writes' : 'Firebase Cloud Sync & Account'}
           className="btn !py-1.5 cursor-pointer"
         >
-          <span className={`w-2 h-2 rounded-full ${SYNC_DOTS[syncStatus.key] || 'bg-slate-400'}`} />
-          <span className="hidden sm:inline">{syncStatus.label}</span>
+          <span className={`w-2 h-2 rounded-full ${pillDot}`} />
+          <span className="hidden sm:inline">{pillLabel}</span>
         </button>
 
         <button

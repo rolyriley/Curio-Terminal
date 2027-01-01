@@ -229,6 +229,8 @@ export function HubView() {
           <button type="button" onClick={handleCopy} className="btn cursor-pointer">Copy JSON</button>
           <button type="button" onClick={() => fileRef.current?.click()} className="btn cursor-pointer">Import .JSON</button>
           <button type="button" onClick={() => vaultActions.setModal('paste')} className="btn cursor-pointer">Paste JSON</button>
+          <button type="button" onClick={() => vaultActions.setModal('pack-export')} className="btn !text-cyan-200 !border-cyan-500/35 cursor-pointer">Share Pack / .md</button>
+          <button type="button" onClick={() => vaultActions.setModal('pack-import')} className="btn !text-violet-200 !border-violet-500/35 cursor-pointer">Import Pack / .md</button>
           <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={handleImport} />
         </div>
 
