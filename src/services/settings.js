@@ -10,6 +10,11 @@ export const GEMINI_MODEL_PRESETS = [
   'gemini-4-neon',
   'gemini-4-carbon',
 ];
+export const HERTA_DOCK_MODELS = [
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+  'gemini-4-neon',
+];
 export const RETIRED_GEMINI_MODELS = new Set([
   'gemini-2.5-flash',
   'gemini-2.5-pro',

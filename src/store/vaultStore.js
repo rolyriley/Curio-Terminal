@@ -244,6 +244,18 @@ export const vaultActions = {
     toast(`Curio marked as ${nextStatus.toUpperCase()}.`, 'info');
   },
 
+  setCurioStatus(id, status) {
+    const norm = String(status ?? '').trim().toLowerCase();
+    if (norm !== 'repaired' && norm !== 'corrupted') return null;
+    const c = get().curios.find((x) => x.id === id);
+    if (!c) return null;
+    const nextStreak = norm === 'repaired' ? (c.streak || 0) + 1 : 0;
+    const updated = vaultActions.updateCurio(id, { status: norm, streak: nextStreak });
+    playSFX(norm === 'repaired' ? 'repair' : 'miss');
+    toast(`Curio "${c.title}" marked ${norm.toUpperCase()}.`, norm === 'repaired' ? 'success' : 'warn');
+    return updated;
+  },
+
   toggleCurioWireLink(idA, idB) {
     if (idA === idB) return;
     const a = get().curios.find((x) => x.id === idA);

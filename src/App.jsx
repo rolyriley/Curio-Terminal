@@ -13,6 +13,7 @@ import { TimerModal } from './components/modals/TimerModal.jsx';
 import { ScratchpadDrawer } from './components/modals/ScratchpadDrawer.jsx';
 import { ToastStack } from './components/common/ToastStack.jsx';
 import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
+import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { validateMqttUrl } from './services/mqttClient.js';
 import { labActions } from './store/labStore.js';
@@ -27,6 +28,12 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        const cur = vaultStore.getState().modal;
+        vaultActions.setModal(cur === 'command-palette' ? null : 'command-palette');
+        return;
+      }
       if (e.key === 'Escape') {
         if (mqttStore.getState().pendingPublish) {
           mqttActions.abortPendingPublish();
@@ -70,6 +77,7 @@ export default function App() {
       <TimerModal />
       <ScratchpadDrawer />
       <SafetyGateModal />
+      <CommandPaletteModal />
       <ToastStack />
     </div>
   );

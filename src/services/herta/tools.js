@@ -7,9 +7,43 @@
  * Safety Gate modal.
  */
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
-import { getActiveUiCurio, lookupCurio, queryCurios } from './curioQuery.js';
+import { getActiveUiCurio, lookupCurio, queryCurios, resolveCurioStatusUpdate } from './curioQuery.js';
 
 export const HERTA_INTERACTION_TOOLS = [
+  {
+    type: 'function',
+    name: 'read_curio',
+    description: 'Read full Curio fields (First-Principles Lore, Exam Spec, Negative Curio, tags, sector, status, streak, links, and 3D model metadata) by ID or title. Omit id_or_title to inspect the currently open Curio.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id_or_title: {
+          type: 'string',
+          description: 'Curio ID, exact title, or partial title/keywords. Optional if a Curio is open in the UI.',
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    name: 'set_curio_status',
+    description: 'Mark a Curio card REPAIRED or CORRUPTED after quizzing or grading the operator.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'string',
+          description: 'Curio ID (or exact title).',
+        },
+        status: {
+          type: 'string',
+          enum: ['REPAIRED', 'CORRUPTED'],
+          description: 'Target status: REPAIRED or CORRUPTED.',
+        },
+      },
+      required: ['id', 'status'],
+    },
+  },
   {
     type: 'function',
     name: 'get_curio',
@@ -114,16 +148,43 @@ export async function executeHertaTool(call, bridges = {}) {
   const name = call?.name;
   const args = call?.args && typeof call.args === 'object' ? call.args : {};
 
-  if (name === 'get_curio') {
+  if (name === 'read_curio' || name === 'get_curio') {
     const state = vaultStore.getState();
     const active = getActiveUiCurio(state);
+    const identifier = args.id_or_title ?? args.identifier;
     return {
       response: lookupCurio({
         curios: state.curios,
         sectors: state.sectors,
-        identifier: args.identifier,
+        identifier,
         activeCurioId: active?.id || null,
       }),
+    };
+  }
+
+  if (name === 'set_curio_status') {
+    const state = vaultStore.getState();
+    const resolved = resolveCurioStatusUpdate({
+      curios: state.curios,
+      id: args.id,
+      status: args.status,
+    });
+    if (!resolved.ok) {
+      return { response: resolved };
+    }
+    const updated = vaultActions.setCurioStatus(resolved.curio.id, resolved.nextStatus);
+    if (!updated) {
+      return { response: { ok: false, error: 'Failed to update Curio status.' } };
+    }
+    return {
+      response: {
+        ok: true,
+        id: updated.id,
+        title: updated.title,
+        previousStatus: String(resolved.curio.status || 'corrupted').toUpperCase(),
+        status: String(updated.status || resolved.nextStatus).toUpperCase(),
+        streak: updated.streak,
+      },
     };
   }
 

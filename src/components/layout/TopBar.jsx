@@ -87,6 +87,15 @@ export function TopBar() {
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
+          onClick={() => vaultActions.setModal('command-palette')}
+          title="Command Palette (Ctrl+K / Cmd+K)"
+          className="btn !px-2 !py-1.5 cursor-pointer !text-cyan-200 !border-violet-500/35 hover:!border-cyan-400/60"
+        >
+          <span className="text-[11px] font-mono">⌘K</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => vaultActions.setModal('account')}
           title="Firebase Cloud Sync & Account"
           className="btn !py-1.5 cursor-pointer"

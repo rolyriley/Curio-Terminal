@@ -1,0 +1,272 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from '../../store/createStore.js';
+import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { timerStore, timerActions, formatMMSS } from '../../store/timerStore.js';
+import { updateSettings } from '../../services/settings.js';
+import { rankCommands } from '../../lib/fuzzySearch.js';
+import { UNASSIGNED_SECTOR } from '../../lib/constants.js';
+
+const TAB_COMMANDS = [
+  { id: 'tab-graph', group: 'Tabs', icon: '🕸', title: 'Knowledge Graph', subtitle: 'Interactive node map', keywords: ['graph', 'nodes', 'network', 'tab', 'switch'], tab: 'graph' },
+  { id: 'tab-lab', group: 'Tabs', icon: '🧊', title: '3D Hologram Lab', subtitle: 'CAD mesh viewer & DFM tools', keywords: ['3d', 'stl', 'glb', 'cad', 'hologram', 'lab', 'tab'], tab: 'lab' },
+  { id: 'tab-telemetry', group: 'Tabs', icon: '📡', title: 'Hardware Telemetry', subtitle: 'MQTT bridge & live sensors', keywords: ['mqtt', 'esp32', 'telemetry', 'hardware', 'sensors', 'tab'], tab: 'telemetry' },
+  { id: 'tab-vault', group: 'Tabs', icon: '◈', title: 'Vault', subtitle: 'Browse and filter all Curios', keywords: ['vault', 'cards', 'curios', 'list', 'tab'], tab: 'vault' },
+  { id: 'tab-repair', group: 'Tabs', icon: '⚡', title: 'Repair', subtitle: 'Active-recall drill terminal', keywords: ['repair', 'drill', 'study', 'flash', 'review', 'tab'], tab: 'repair' },
+  { id: 'tab-forge', group: 'Tabs', icon: '+', title: 'Forge', subtitle: 'Create or edit a Curio card', keywords: ['forge', 'new', 'create', 'edit', 'tab'], tab: 'forge' },
+  { id: 'tab-hub', group: 'Tabs', icon: '⚙', title: 'Hub', subtitle: 'Sectors, queue, countdowns & backup', keywords: ['hub', 'sectors', 'queue', 'backup', 'export', 'import', 'tab'], tab: 'hub' },
+];
+
+export function CommandPaletteModal() {
+  const open = useStore(vaultStore, (s) => s.modal === 'command-palette');
+  const curios = useStore(vaultStore, (s) => s.curios);
+  const sectors = useStore(vaultStore, (s) => s.sectors);
+  const timer = useStore(timerStore, (s) => ({ remainingSec: s.remainingSec, running: s.running }));
+
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef(null);
+  const itemRefs = useRef([]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setActiveIndex(0);
+    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+
+  const sectorMap = useMemo(() => new Map(sectors.map((s) => [s.id, s])), [sectors]);
+
+  const allItems = useMemo(() => {
+    const closeAnd = (fn) => () => {
+      vaultActions.setModal(null);
+      fn();
+    };
+
+    const tabItems = TAB_COMMANDS.map((t) => ({
+      ...t,
+      badge: 'TAB',
+      run: closeAnd(() => vaultActions.setCenterTab(t.tab)),
+    }));
+
+    const actionItems = [
+      {
+        id: 'act-timer-toggle',
+        group: 'Actions',
+        icon: timer.running ? '⏸' : '▶',
+        title: timer.running ? 'Pause Pomodoro Timer' : 'Start Pomodoro Timer',
+        subtitle: `Current clock: ${formatMMSS(timer.remainingSec)}`,
+        keywords: ['pomodoro', 'timer', 'focus', 'sprint', 'start', 'pause', 'clock'],
+        badge: formatMMSS(timer.remainingSec),
+        run: closeAnd(() => timerActions.toggleRunning()),
+      },
+      {
+        id: 'act-timer-reset',
+        group: 'Actions',
+        icon: '↺',
+        title: 'Reset Pomodoro Timer',
+        subtitle: 'Reset sprint countdown back to preset duration',
+        keywords: ['pomodoro', 'timer', 'reset', 'focus'],
+        badge: 'ACT',
+        run: closeAnd(() => timerActions.reset()),
+      },
+      {
+        id: 'act-focus-herta',
+        group: 'Actions',
+        icon: '◈',
+        title: "Focus Herta's Chat",
+        subtitle: 'Open Herta dock and focus chat input',
+        keywords: ['herta', 'chat', 'ai', 'focus', 'ask', 'terminal', 'dock'],
+        badge: 'AI',
+        run: () => {
+          updateSettings({ ui: { dockOpen: true } });
+          vaultActions.setModal(null);
+          setTimeout(() => document.getElementById('herta-chat-input')?.focus(), 40);
+        },
+      },
+      {
+        id: 'act-forge-new',
+        group: 'Actions',
+        icon: '✨',
+        title: 'Forge New Curio',
+        subtitle: 'Jump to a blank Forge editor',
+        keywords: ['new', 'create', 'curio', 'forge', 'add'],
+        badge: 'ACT',
+        run: closeAnd(() => {
+          vaultActions.cancelForgeEdit();
+          vaultActions.setCenterTab('forge');
+        }),
+      },
+      {
+        id: 'act-settings',
+        group: 'Actions',
+        icon: '⚙',
+        title: 'Open Settings',
+        subtitle: 'Gemini BYOK key, model & MQTT broker config',
+        keywords: ['settings', 'config', 'api', 'key', 'model', 'mqtt', 'broker'],
+        badge: 'SYS',
+        run: () => vaultActions.setModal('settings'),
+      },
+      {
+        id: 'act-scratchpad',
+        group: 'Actions',
+        icon: '✎',
+        title: 'Toggle Scratchpad',
+        subtitle: 'Open or close blank-sheet scratchpad drawer',
+        keywords: ['scratchpad', 'notes', 'drawer', 'blank'],
+        badge: 'SYS',
+        run: closeAnd(() => vaultActions.setScratchpadOpen()),
+      },
+    ];
+
+    const curioItems = curios.map((c) => {
+      const sec = sectorMap.get(c.sectorId) || UNASSIGNED_SECTOR;
+      const statusLabel = c.drillable === false ? 'ARCHIVE' : c.status === 'repaired' ? 'OK' : 'CORRUPT';
+      const statusTone = c.drillable === false
+        ? 'bg-violet-500/15 text-violet-300 border-violet-500/35'
+        : c.status === 'repaired'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+          : 'bg-rose-500/15 text-rose-300 border-rose-500/35';
+      return {
+        id: `curio-${c.id}`,
+        group: 'Curios',
+        icon: sec.icon || '◈',
+        title: c.title,
+        subtitle: `${sec.name}${c.tags?.length ? ` • #${c.tags.slice(0, 3).join(' #')}` : ''}`,
+        keywords: [...(c.tags || []), sec.name, c.lore || '', c.examSpec || '', c.negativeTrap || '', statusLabel],
+        badge: statusLabel,
+        badgeClass: statusTone,
+        run: closeAnd(() => vaultActions.setInspectCurioId(c.id)),
+      };
+    });
+
+    return [...tabItems, ...actionItems, ...curioItems];
+  }, [curios, sectorMap, timer.running, timer.remainingSec]);
+
+  const filtered = useMemo(() => rankCommands(allItems, query), [allItems, query]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    const el = itemRefs.current[activeIndex];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex, filtered.length]);
+
+  if (!open) return null;
+
+  const clampedIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
+
+  const onInputKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (filtered.length > 0) setActiveIndex((i) => (i + 1) % filtered.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (filtered.length > 0) setActiveIndex((i) => (i - 1 + filtered.length) % filtered.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = filtered[clampedIndex];
+      if (target) target.run();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      vaultActions.setModal(null);
+    }
+  };
+
+  let lastGroup = null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
+      onClick={() => vaultActions.setModal(null)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Global Command Palette"
+        className="glass-strong hud-corners rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl border border-violet-400/40 animate-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="p-3 border-b border-slate-800/90 flex items-center gap-2.5 bg-void/60">
+          <span className="text-cyan-300 font-mono text-xs shrink-0">⌘K</span>
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onInputKeyDown}
+            placeholder="Search Curios, switch tabs, control timer, or focus Herta..."
+            className="w-full bg-transparent text-sm text-white placeholder-slate-500 outline-none font-sans"
+          />
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal(null)}
+            className="px-1.5 py-0.5 rounded border border-slate-700 bg-void text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer shrink-0"
+          >
+            ESC
+          </button>
+        </div>
+
+        <div className="max-h-[55vh] overflow-y-auto p-2 space-y-0.5">
+          {filtered.length === 0 ? (
+            <div className="py-10 text-center text-xs font-mono text-slate-500">
+              No matching commands or Curios for &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            filtered.map((item, idx) => {
+              const showGroup = !query.trim() && item.group !== lastGroup;
+              lastGroup = item.group;
+              const isActive = idx === clampedIndex;
+              return (
+                <React.Fragment key={item.id}>
+                  {showGroup && (
+                    <div className="hud-label px-2.5 pt-2.5 pb-1 text-[10px] text-violet-300/85">
+                      {item.group}
+                    </div>
+                  )}
+                  <button
+                    ref={(el) => { itemRefs.current[idx] = el; }}
+                    type="button"
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => item.run()}
+                    className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer border ${
+                      isActive
+                        ? 'bg-gradient-to-r from-violet-600/30 to-cyan-500/20 border-violet-400/50 text-white'
+                        : 'border-transparent text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-lg bg-void/90 border border-slate-800 flex items-center justify-center text-xs shrink-0">
+                        {item.icon}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{item.title}</div>
+                        <div className="text-[10px] font-mono text-slate-400 truncate">{item.subtitle}</div>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono border shrink-0 ${
+                        item.badgeClass || 'bg-void/80 border-slate-700/80 text-slate-400'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  </button>
+                </React.Fragment>
+              );
+            })
+          )}
+        </div>
+
+        <div className="px-3 py-2 border-t border-slate-800/80 bg-void/70 flex items-center justify-between text-[10px] font-mono text-slate-500">
+          <span>↑↓ Navigate • Enter Run • Esc Close</span>
+          <span>{filtered.length} result{filtered.length === 1 ? '' : 's'}</span>
+        </div>
+      </div>
+    </div>
+  );
+}

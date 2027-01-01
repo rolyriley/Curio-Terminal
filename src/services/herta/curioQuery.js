@@ -294,3 +294,31 @@ export function queryCurios({
     curios: formatted,
   };
 }
+
+/**
+ * Validates and resolves a target Curio + status update for Herta's
+ * `set_curio_status(id, status)` tool call.
+ */
+export function resolveCurioStatusUpdate({ curios = [], id = '', status = '' } = {}) {
+  const statusUpper = String(status ?? '').trim().toUpperCase();
+  let nextStatus = null;
+  if (statusUpper === 'REPAIRED') nextStatus = 'repaired';
+  else if (statusUpper === 'CORRUPTED') nextStatus = 'corrupted';
+  if (!nextStatus) {
+    return { ok: false, error: 'Status must be REPAIRED or CORRUPTED.' };
+  }
+
+  const ref = String(id ?? '').trim();
+  if (!ref) {
+    return { ok: false, error: 'Curio id (or exact title) is required.' };
+  }
+
+  const refLower = ref.toLowerCase();
+  const curio = curios.find((c) => c.id === ref)
+    || curios.find((c) => String(c.title || '').trim().toLowerCase() === refLower);
+  if (!curio) {
+    return { ok: false, error: `No Curio found matching "${ref}".` };
+  }
+
+  return { ok: true, curio, nextStatus };
+}

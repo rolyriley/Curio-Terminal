@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
-import { settingsStore, updateSettings } from '../../services/settings.js';
+import { settingsStore, updateSettings, HERTA_DOCK_MODELS } from '../../services/settings.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { MessageBubble } from './MessageBubble.jsx';
 import {
   IMAGE_ACCEPT, MAX_IMAGES_PER_MESSAGE, extractClipboardImageFiles, fileToImageAttachment,
 } from '../../lib/imageAttach.js';
+import { getSpeechRecognitionCtor, isSpeechRecognitionSupported } from '../../lib/speechInput.js';
 
 const QUICK_CHIPS = [
   { label: '🔍 Audit Curios', prompt: 'Read my Curios and check their factual accuracy, formulas, and traps from first principles.', send: true },
@@ -27,10 +28,14 @@ export function HertaDock() {
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [dragging, setDragging] = useState(false);
+  const [listening, setListening] = useState(false);
+  const speechSupported = isSpeechRecognitionSupported();
   const dockRef = useRef(null);
   const feedRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const voiceBaseDraftRef = useRef('');
   const attachmentsCountRef = useRef(0);
   attachmentsCountRef.current = attachments.length;
 
@@ -38,6 +43,65 @@ export function HertaDock() {
     const el = feedRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  useEffect(() => () => {
+    try { recognitionRef.current?.abort(); } catch { /* noop */ }
+    recognitionRef.current = null;
+  }, []);
+
+  const stopVoiceInput = () => {
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch { /* noop */ }
+      recognitionRef.current = null;
+    }
+    setListening(false);
+  };
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      stopVoiceInput();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+    try {
+      const rec = new Ctor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+      voiceBaseDraftRef.current = draft.trim();
+      rec.onresult = (event) => {
+        let transcript = '';
+        for (let i = 0; i < event.results.length; i += 1) {
+          transcript += event.results[i][0]?.transcript || '';
+        }
+        const spoken = transcript.trim();
+        const base = voiceBaseDraftRef.current;
+        setDraft(base ? `${base}${spoken ? ` ${spoken}` : ''}` : spoken);
+      };
+      rec.onerror = (event) => {
+        const err = event?.error;
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          vaultActions.toast('Microphone permission denied.', 'warn');
+        } else if (err && err !== 'aborted' && err !== 'no-speech') {
+          vaultActions.toast(`Voice input error: ${err}`, 'warn');
+        }
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = rec;
+      rec.start();
+      setListening(true);
+    } catch (err) {
+      setListening(false);
+      recognitionRef.current = null;
+      vaultActions.toast(err?.message || 'Could not start voice recognition.', 'warn');
+    }
+  };
 
   const addImageFiles = async (fileList) => {
     const files = Array.from(fileList || []).filter(Boolean);
@@ -101,6 +165,7 @@ export function HertaDock() {
 
   const submit = () => {
     if ((!draft.trim() && attachments.length === 0) || isStreaming) return;
+    if (listening) stopVoiceInput();
     const text = draft;
     const imgs = attachments;
     setDraft('');
@@ -143,6 +208,10 @@ export function HertaDock() {
     if (e.dataTransfer?.files?.length) addImageFiles(e.dataTransfer.files);
   };
 
+  const modelChoices = HERTA_DOCK_MODELS.includes(model)
+    ? HERTA_DOCK_MODELS
+    : [...HERTA_DOCK_MODELS, model];
+
   return (
     <div
       ref={dockRef}
@@ -160,9 +229,20 @@ export function HertaDock() {
           </div>
           <div className="min-w-0">
             <div className="text-xs font-bold text-white truncate">The Herta // Terminal</div>
-            <div className="text-[10px] font-mono text-slate-400 truncate flex items-center gap-1.5">
-              <span className={`w-1.5 h-1.5 rounded-full ${geminiKey ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-              <span className="truncate">{geminiKey ? model : 'BYOK key missing'}</span>
+            <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${geminiKey ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+              <select
+                aria-label="Select Gemini model"
+                value={model}
+                disabled={isStreaming}
+                onChange={(e) => updateSettings({ geminiModel: e.target.value })}
+                className="bg-void/90 border border-violet-500/30 hover:border-cyan-400/50 rounded-md px-1.5 py-0.5 text-[10px] font-mono text-cyan-200 max-w-[150px] outline-none cursor-pointer disabled:opacity-50"
+              >
+                {modelChoices.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+              {!geminiKey && <span className="text-[9px] text-amber-300 shrink-0">no key</span>}
             </div>
           </div>
         </div>
@@ -259,7 +339,26 @@ export function HertaDock() {
           >
             📎
           </button>
+          {speechSupported && (
+            <button
+              type="button"
+              disabled={isStreaming}
+              onClick={toggleVoiceInput}
+              title={listening ? 'Stop voice input' : 'Voice input (speech-to-text)'}
+              aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+              aria-pressed={listening}
+              className={`btn !py-2.5 !px-2.5 shrink-0 cursor-pointer ${
+                listening ? '!border-rose-400/75 !bg-rose-500/20 !text-rose-200 animate-pulse' : '!text-slate-300 hover:!text-cyan-200'
+              }`}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 14a3 3 0 003-3V6a3 3 0 10-6 0v5a3 3 0 003 3z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0M12 18v4m-3 0h6" />
+              </svg>
+            </button>
+          )}
           <textarea
+            id="herta-chat-input"
             ref={inputRef}
             rows={2}
             value={draft}
