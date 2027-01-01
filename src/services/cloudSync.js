@@ -23,6 +23,7 @@ import {
   sortChatsByUpdatedDesc, sortMessagesByCreatedAsc,
 } from './herta/chatModel.js';
 import { normalizeMemoryDoc } from './herta/memoryModel.js';
+import { normalizeInboxItem, toFirestoreInboxItem, sortInboxItems } from './inbox/inboxModel.js';
 
 let fbAuth = null;
 let fbDb = null;
@@ -197,6 +198,37 @@ export const CloudSync = {
       autoLearnEnabled: norm.autoLearnEnabled,
     });
   }),
+
+  // --- Scratch Inbox (artifacts/{APP_ID}/users/{uid}/scratchInbox/{itemId}) ---
+  listenScratchInbox(onData) {
+    if (!ready()) return () => {};
+    return onSnapshot(
+      userCol('scratchInbox'),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeInboxItem({ ...d.data(), id: d.id }))
+          .filter((it) => it.id);
+        onData(sortInboxItems(items));
+      },
+      (err) => console.error('Scratch inbox sync error:', err),
+    );
+  },
+
+  saveScratchInboxItem: safe('Save scratch inbox item', (item) => {
+    if (!item?.id) return null;
+    const clean = toFirestoreInboxItem(item);
+    return setDoc(userDoc('scratchInbox', item.id), {
+      note: clean.note,
+      subject: clean.subject,
+      status: clean.status,
+      hadImage: clean.hadImage,
+      imageCount: clean.imageCount,
+      createdAt: Timestamp.fromMillis(toMillis(clean.createdAt, Date.now())),
+      updatedAt: Timestamp.fromMillis(toMillis(clean.updatedAt, Date.now())),
+    });
+  }),
+
+  deleteScratchInboxItem: safe('Delete scratch inbox item', (id) => id && deleteDoc(userDoc('scratchInbox', id))),
 
   wipeAllData: safe('Wipe cloud data', () => Promise.all([
     clearCollection('sectors'), clearCollection('curios'), clearCollection('queue'), clearCollection('countdowns'),

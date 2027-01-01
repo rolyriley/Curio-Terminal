@@ -22,8 +22,17 @@ import {
   IMAGE_ACCEPT, MAX_IMAGES_PER_MESSAGE, extractClipboardImageFiles, fileToImageAttachment,
 } from '../../lib/imageAttach.js';
 import { getSpeechRecognitionCtor, isSpeechRecognitionSupported } from '../../lib/speechInput.js';
+import { SketchPad } from '../common/SketchPad.jsx';
+
+const EXAMINER_AUDIT_PROMPT = [
+  'Grade the attached past-paper question + working (and mark scheme if attached) like a strict examiner.',
+  '1) Output the exact score and mark-by-mark breakdown.',
+  '2) Classify every dropped mark as: Careless / Forgotten / Unlearned.',
+  '3) Propose concise draft Curios (Title, Vault, First-Principles Lore, Exam Spec, Negative Curio) ready to forge.',
+].join('\n');
 
 const QUICK_CHIPS = [
+  { label: '📝 Examiner Audit', prompt: EXAMINER_AUDIT_PROMPT, send: true, requiresImages: true },
   { label: '🔍 Audit Curios', prompt: 'Read my Curios and check their factual accuracy, formulas, and traps from first principles.', send: true },
   { label: '⚡ Forge Curio', prompt: 'Help me forge a concise first-principles Curio about: ', send: false },
   { label: '🕸 Map Corrupted', prompt: 'Highlight my corrupted Curios on the knowledge graph and tell me which one to drill first.', send: true },
@@ -63,8 +72,9 @@ export function HertaDock() {
     return () => clearInterval(id);
   }, [cooldownState.active.length]);
 
+  const attachments = useStore(hertaStore, (s) => s.stagedAttachments);
   const [draft, setDraft] = useState('');
-  const [attachments, setAttachments] = useState([]);
+  const [sketchOpen, setSketchOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [listening, setListening] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -169,13 +179,11 @@ export function HertaDock() {
       }
     }
     if (loaded.length > 0) {
-      setAttachments((prev) => {
-        const next = [...prev, ...loaded].slice(0, MAX_IMAGES_PER_MESSAGE);
-        attachmentsCountRef.current = next.length;
-        return next;
-      });
+      const { added } = hertaActions.stageAttachments(loaded);
+      attachmentsCountRef.current = hertaStore.getState().stagedAttachments.length;
+      return added;
     }
-    return loaded.length;
+    return 0;
   };
 
   useEffect(() => {
@@ -201,7 +209,7 @@ export function HertaDock() {
   }, []);
 
   const removeAttachment = (id) => {
-    setAttachments((prev) => prev.filter((item) => item.id !== id));
+    hertaActions.removeStagedAttachment(id);
   };
 
   const submit = () => {
@@ -210,14 +218,20 @@ export function HertaDock() {
     const text = draft;
     const imgs = attachments;
     setDraft('');
-    setAttachments([]);
+    hertaActions.clearStagedAttachments();
     hertaActions.sendMessage(text, { images: imgs });
   };
 
   const handleChip = (chip) => {
+    if (chip.requiresImages && attachments.length === 0) {
+      setDraft(chip.prompt);
+      inputRef.current?.focus();
+      vaultActions.toast(`Attach up to ${MAX_IMAGES_PER_MESSAGE} images (question, working, mark scheme) then press Send.`, 'info');
+      return;
+    }
     if (chip.send) {
       const imgs = attachments;
-      if (imgs.length > 0) setAttachments([]);
+      if (imgs.length > 0) hertaActions.clearStagedAttachments();
       hertaActions.sendMessage(chip.prompt, imgs.length > 0 ? { images: imgs } : undefined);
     } else {
       setDraft(chip.prompt);
@@ -572,6 +586,24 @@ export function HertaDock() {
           </div>
         )}
 
+        {sketchOpen && (
+          <SketchPad
+            compact
+            title="Draw → Herta"
+            onClose={() => setSketchOpen(false)}
+            onSendToHerta={(att) => {
+              const { added, capped } = hertaActions.stageAttachments([att]);
+              if (added > 0) {
+                setSketchOpen(false);
+                vaultActions.toast('Sketch attached.', 'success');
+                inputRef.current?.focus();
+              } else if (capped) {
+                vaultActions.toast(`Maximum ${MAX_IMAGES_PER_MESSAGE} images per message.`, 'warn');
+              }
+            }}
+          />
+        )}
+
         <div className="flex gap-1.5 items-end">
           <input
             ref={fileInputRef}
@@ -587,9 +619,20 @@ export function HertaDock() {
             onClick={() => fileInputRef.current?.click()}
             title="Attach image(s) (or Ctrl+V paste / drag & drop)"
             aria-label="Attach image(s)"
-            className="btn !py-2.5 !px-2.5 shrink-0 cursor-pointer"
+            className="btn !py-2.5 !px-2 shrink-0 cursor-pointer"
           >
             📎
+          </button>
+          <button
+            type="button"
+            disabled={isStreaming || attachments.length >= MAX_IMAGES_PER_MESSAGE}
+            onClick={() => setSketchOpen((v) => !v)}
+            title="Open Pen-Tablet Scratchpad (Draw → Herta)"
+            aria-label="Toggle pen scratchpad"
+            aria-pressed={sketchOpen}
+            className={`btn !py-2.5 !px-2 shrink-0 cursor-pointer ${sketchOpen ? 'chip-active' : '!text-violet-200 hover:!text-cyan-200'}`}
+          >
+            ✎
           </button>
           {speechSupported && (
             <button

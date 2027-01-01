@@ -2,6 +2,7 @@ import React from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, formatMMSS } from '../../store/timerStore.js';
+import { inboxStore } from '../../store/inboxStore.js';
 import { settingsStore, updateSettings, hasAnyConfiguredProvider } from '../../services/settings.js';
 import { getLevelFromXP, getRankName } from '../../lib/constants.js';
 
@@ -18,7 +19,14 @@ export function TopBar() {
   const profile = useStore(vaultStore, (s) => s.profile);
   const syncStatus = useStore(vaultStore, (s) => s.syncStatus);
   const curios = useStore(vaultStore, (s) => s.curios);
-  const timer = useStore(timerStore, (s) => ({ remainingSec: s.remainingSec, running: s.running }));
+  const pendingInbox = useStore(inboxStore, (s) => s.items.filter((it) => it.status === 'pending').length);
+  const timer = useStore(timerStore, (s) => ({
+    mode: s.mode,
+    remainingSec: s.remainingSec,
+    running: s.running,
+    examCurrentQ: s.examCurrentQ,
+    examTotalQuestions: s.examTotalQuestions,
+  }));
   const hasAnyKey = useStore(settingsStore, (s) => hasAnyConfiguredProvider(s));
   const ui = useStore(settingsStore, (s) => s.ui);
 
@@ -106,12 +114,30 @@ export function TopBar() {
 
         <button
           type="button"
+          onClick={() => vaultActions.setModal('scratch-inbox')}
+          title="Scratch Inbox (Alt+N)"
+          aria-label="Open Scratch Inbox"
+          className="btn !px-2 !py-1.5 relative cursor-pointer"
+        >
+          <span className="text-[11px]">📥</span>
+          {pendingInbox > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-3.5 h-3.5 px-0.5 rounded-full bg-amber-500 text-void text-[8px] font-mono font-bold leading-none flex items-center justify-center border border-void">
+              {pendingInbox}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => vaultActions.setModal('timer')}
-          title="Focus Sprint Timer"
+          title={timer.mode === 'exam' ? 'Exam Pace Timer' : 'Focus Sprint Timer'}
           className="btn !py-1.5 cursor-pointer"
         >
           <span className={`w-2 h-2 rounded-full ${timer.running ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
-          <span>{formatMMSS(timer.remainingSec)}</span>
+          <span>
+            {timer.mode === 'exam' ? `Q${timer.examCurrentQ}/${timer.examTotalQuestions} • ` : ''}
+            {formatMMSS(timer.remainingSec)}
+          </span>
         </button>
 
         <button

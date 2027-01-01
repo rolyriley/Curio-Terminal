@@ -15,18 +15,22 @@ import { ToastStack } from './components/common/ToastStack.jsx';
 import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx';
 import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
+import { ScratchInboxModal } from './components/modals/ScratchInboxModal.jsx';
+import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
 import { testOpenAiConnection, testAnthropicConnection } from './services/llmAdapter.js';
 import { validateMqttUrl } from './services/mqttClient.js';
 import { labActions } from './store/labStore.js';
 import { mqttStore, mqttActions } from './store/mqttStore.js';
 import { memoryActions } from './store/memoryStore.js';
+import { inboxActions } from './store/inboxStore.js';
 import { hertaActions } from './store/hertaStore.js';
 
 export default function App() {
   useEffect(() => {
     vaultActions.boot();
     memoryActions.boot();
+    inboxActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -38,6 +42,12 @@ export default function App() {
         e.preventDefault();
         const cur = vaultStore.getState().modal;
         vaultActions.setModal(cur === 'command-palette' ? null : 'command-palette');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || '').toLowerCase() === 'n') {
+        e.preventDefault();
+        const cur = vaultStore.getState().modal;
+        vaultActions.setModal(cur === 'scratch-inbox' ? null : 'scratch-inbox');
         return;
       }
       if (e.key === 'Escape') {
@@ -87,6 +97,8 @@ export default function App() {
       <SafetyGateModal />
       <CommandPaletteModal />
       <MemoryManagerModal />
+      <ScratchInboxModal />
+      <ExamPaceStrip />
       <ToastStack />
     </div>
   );

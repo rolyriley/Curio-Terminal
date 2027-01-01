@@ -5,6 +5,9 @@ import { getSectorStyle, TEMPLATES, UNASSIGNED_SECTOR } from '../../lib/constant
 import { isCurioDue, computeSm2Review, formatIntervalLabel, formatDueBadge } from '../../lib/sm2.js';
 import { RichText } from '../common/RichText.jsx';
 import { RichMathText } from '../common/RichMathText.js';
+import { SketchPad } from '../common/SketchPad.jsx';
+import { hertaActions } from '../../store/hertaStore.js';
+import { updateSettings } from '../../services/settings.js';
 
 const DUE_TONE_CLASSES = {
   overdue: 'bg-rose-500/20 text-rose-200 border-rose-500/45',
@@ -35,6 +38,7 @@ export function RepairView() {
   const [sectorFilter, setSectorFilter] = useState('All');
   const [prioritizeDue, setPrioritizeDue] = useState(true);
   const [commuteFullscreen, setCommuteFullscreen] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [hintShown, setHintShown] = useState(false);
   const [draft, setDraft] = useState('');
@@ -160,6 +164,14 @@ export function RepairView() {
               </span>
               <button
                 type="button"
+                onClick={() => setSketchOpen((v) => !v)}
+                title="Draw diagram or working and send to Herta"
+                className={`btn !py-1 !px-2.5 !text-[11px] cursor-pointer ${sketchOpen ? 'chip-active' : '!text-violet-200 !border-violet-500/35'}`}
+              >
+                ✎ Sketch
+              </button>
+              <button
+                type="button"
                 onClick={() => { setMode('flash'); setCommuteFullscreen(true); }}
                 title="Open full-screen tap-to-reveal commute deck"
                 className="btn !py-1 !px-2.5 !text-[11px] !text-cyan-200 !border-cyan-500/35 cursor-pointer"
@@ -168,6 +180,23 @@ export function RepairView() {
               </button>
             </div>
           </div>
+
+          {sketchOpen && (
+            <SketchPad
+              title="Repair Scratchpad → Herta"
+              onClose={() => setSketchOpen(false)}
+              onSendToHerta={(att) => {
+                const { added, capped } = hertaActions.stageAttachments([att]);
+                if (added > 0) {
+                  updateSettings({ ui: { dockOpen: true } });
+                  vaultActions.toast('Sketch attached to Herta.', 'success');
+                  setTimeout(() => document.getElementById('herta-chat-input')?.focus(), 50);
+                } else if (capped) {
+                  vaultActions.toast('Herta already has 4 images attached.', 'warn');
+                }
+              }}
+            />
+          )}
 
           {/* Sector selector: compact dropdown on mobile, pill wrap on md+ */}
           <div className="md:hidden">

@@ -25,7 +25,7 @@ import {
   normalizeChatMessage,
   sortChatsByUpdatedDesc,
 } from '../services/herta/chatModel.js';
-import { normalizeImageUrls, buildMultimodalUserInput } from '../lib/imageAttach.js';
+import { normalizeImageUrls, buildMultimodalUserInput, MAX_IMAGES_PER_MESSAGE } from '../lib/imageAttach.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
 
@@ -40,7 +40,9 @@ export const hertaStore = createStore({
   chats: [],
   activeChatId: null,
   messages: [createWelcomeMessage()],
+  stagedAttachments: [],
   isStreaming: false,
+  isCompressing: false,
   syncMode: 'local',
 });
 
@@ -228,6 +230,40 @@ export const hertaActions = {
       isStreaming: false,
       messages: s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
     }));
+  },
+
+  stageAttachments(items = []) {
+    const incoming = (Array.isArray(items) ? items : [items]).filter((it) => it?.dataUrl);
+    if (incoming.length === 0) return { added: 0, capped: false };
+    let added = 0;
+    let capped = false;
+    hertaStore.setState((s) => {
+      const cur = Array.isArray(s.stagedAttachments) ? s.stagedAttachments : [];
+      const seen = new Set(cur.map((x) => x.dataUrl));
+      const next = [...cur];
+      for (const item of incoming) {
+        if (next.length >= MAX_IMAGES_PER_MESSAGE) {
+          capped = true;
+          break;
+        }
+        if (seen.has(item.dataUrl)) continue;
+        seen.add(item.dataUrl);
+        next.push(item);
+        added += 1;
+      }
+      return { stagedAttachments: next };
+    });
+    return { added, capped };
+  },
+
+  removeStagedAttachment(id) {
+    hertaStore.setState((s) => ({
+      stagedAttachments: (s.stagedAttachments || []).filter((item) => item.id !== id),
+    }));
+  },
+
+  clearStagedAttachments() {
+    hertaStore.setState({ stagedAttachments: [] });
   },
 
   async sendMessage(rawText, { imageDataUrl = null, images = [], metadataText = null } = {}) {

@@ -134,6 +134,16 @@ export function CommandPaletteModal() {
         run: () => vaultActions.setModal('settings'),
       },
       {
+        id: 'act-scratch-inbox',
+        group: 'Actions',
+        icon: '📥',
+        title: 'Open Scratch Inbox (Alt+N)',
+        subtitle: 'Quick 1-line mistake capture + screenshot batching',
+        keywords: ['inbox', 'scratch', 'capture', 'mistake', 'alt+n', 'quick'],
+        badge: 'ALT+N',
+        run: () => vaultActions.setModal('scratch-inbox'),
+      },
+      {
         id: 'act-scratchpad',
         group: 'Actions',
         icon: '✎',
