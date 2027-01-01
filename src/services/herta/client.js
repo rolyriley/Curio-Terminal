@@ -55,10 +55,12 @@ export function parseGeminiCandidateParts(parts = []) {
       const fc = part.functionCall;
       const name = String(fc.name || '').trim();
       const args = fc.args && typeof fc.args === 'object' ? fc.args : {};
-      const id = fc.id || `${name || 'call'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const providerCallId = typeof fc.id === 'string' && fc.id.trim() ? fc.id.trim() : null;
+      const id = providerCallId || `${name || 'call'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (name) {
         toolCalls.push({
           id,
+          providerCallId,
           name,
           args,
           ...(sig ? { thoughtSignature: sig } : {}),
@@ -68,7 +70,7 @@ export function parseGeminiCandidateParts(parts = []) {
         functionCall: {
           name,
           args,
-          ...(fc.id ? { id: fc.id } : {}),
+          ...(providerCallId ? { id: providerCallId } : {}),
         },
         ...(sig ? { thoughtSignature: sig } : {}),
       };
@@ -301,7 +303,7 @@ export async function streamHertaTurn({
         : { output: result.response };
       responseParts.push({
         functionResponse: {
-          ...(fc.id ? { id: fc.id } : {}),
+          ...(fc.providerCallId ? { id: fc.providerCallId } : {}),
           name: fc.name,
           response: respObj,
           ...(result.attachment?.data ? {

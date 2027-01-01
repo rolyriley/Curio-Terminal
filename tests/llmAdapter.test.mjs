@@ -569,6 +569,32 @@ test('Gemini thoughtSignature is captured, persisted without truncation, re-atta
   const decls = toGeminiFunctionDeclarations(HERTA_INTERACTION_TOOLS);
   decls[0].functionDeclarations[0].parameters.properties.__mutated = true;
   assert.equal('__mutated' in HERTA_INTERACTION_TOOLS[0].parameters.properties, false);
+
+  // When Gemini omits functionCall.id, neither functionCall nor functionResponse emits a synthetic id
+  const noIdParsed = parseGeminiCandidateParts([
+    { functionCall: { name: 'read_curio', args: { id_or_title: 'Ohm' } }, thoughtSignature: snakeSig },
+  ]);
+  assert.equal(noIdParsed.toolCalls[0].providerCallId, null);
+  assert.equal('id' in noIdParsed.rawParts[0].functionCall, false);
+  const noIdContents = toGeminiContents([
+    { role: 'user', parts: [{ type: 'text', text: 'Read Ohm' }] },
+    { role: 'assistant', text: '', toolCalls: noIdParsed.toolCalls, rawGeminiParts: noIdParsed.rawParts },
+    { role: 'tool', toolCallId: noIdParsed.toolCalls[0].id, toolName: 'read_curio', result: { ok: true }, isError: false },
+  ]);
+  assert.equal('id' in noIdContents[1].parts[0].functionCall, false);
+  assert.equal('id' in noIdContents[2].parts[0].functionResponse, false);
+  // Canonical (non-raw) path with explicit providerCallId: null also omits synthetic id
+  const noIdCanonical = toGeminiContents([
+    { role: 'user', parts: [{ type: 'text', text: 'Read Ohm' }] },
+    { role: 'assistant', text: '', toolCalls: noIdParsed.toolCalls },
+    { role: 'tool', toolCallId: noIdParsed.toolCalls[0].id, toolName: 'read_curio', result: { ok: true }, isError: false },
+  ]);
+  assert.equal('id' in noIdCanonical[1].parts[0].functionCall, false);
+  assert.equal('id' in noIdCanonical[2].parts[0].functionResponse, false);
+  // When Gemini DOES return functionCall.id, both mirror that exact id
+  assert.equal(modelTurn.parts[2].functionCall.id, 'fc_1');
+  const toolRespTurn = round1Contents.find((c) => c.role === 'user' && c.parts.some((p) => p.functionResponse));
+  assert.equal(toolRespTurn.parts[0].functionResponse.id, 'fc_1');
 });
 
 test('unsigned legacy and cross-provider tool calls flatten cleanly without bare functionCall or functionResponse parts', () => {

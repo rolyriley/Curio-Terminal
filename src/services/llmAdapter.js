@@ -159,6 +159,7 @@ export function toGeminiContents(messages = []) {
 
   const contents = [];
   const unsignedToolIds = new Set();
+  const geminiCallIdByToolId = new Map();
   const pushContent = (role, parts) => {
     if (!Array.isArray(parts) || parts.length === 0) return;
     const prev = contents[contents.length - 1];
@@ -195,6 +196,15 @@ export function toGeminiContents(messages = []) {
         const hasFuncCall = rawParts.some((p) => Boolean(p?.functionCall));
         const hasAnySig = rawParts.some((p) => Boolean(getPartSignature(p)));
         if (!hasFuncCall || hasAnySig) {
+          const rawFcParts = rawParts.filter((p) => Boolean(p?.functionCall));
+          toolCalls.forEach((tc, idx) => {
+            if (!tc?.id) return;
+            const rawFcId = rawFcParts[idx]?.functionCall?.id;
+            const realId = typeof rawFcId === 'string' && rawFcId.trim()
+              ? rawFcId.trim()
+              : (tc.providerCallId || null);
+            geminiCallIdByToolId.set(tc.id, realId);
+          });
           const cloned = rawParts.map((p) => {
             const sig = getPartSignature(p);
             const out = p.functionCall
@@ -224,11 +234,15 @@ export function toGeminiContents(messages = []) {
         if (msg.text) parts.push({ text: msg.text });
         for (const tc of toolCalls) {
           const sig = tc.thoughtSignature || tc.thought_signature || '';
+          const realId = tc.providerCallId !== undefined
+            ? (tc.providerCallId || null)
+            : (tc.id || null);
+          if (tc.id) geminiCallIdByToolId.set(tc.id, realId);
           parts.push({
             functionCall: {
               name: tc.name,
               args: tc.args && typeof tc.args === 'object' ? tc.args : {},
-              ...(tc.id ? { id: tc.id } : {}),
+              ...(realId ? { id: realId } : {}),
             },
             ...(sig ? { thoughtSignature: sig } : {}),
           });
@@ -260,12 +274,15 @@ export function toGeminiContents(messages = []) {
         continue;
       }
 
+      const realId = geminiCallIdByToolId.has(msg.toolCallId)
+        ? geminiCallIdByToolId.get(msg.toolCallId)
+        : null;
       const responseObj = msg.result && typeof msg.result === 'object' && !Array.isArray(msg.result)
         ? msg.result
         : { output: msg.result ?? null };
       pushContent('user', [{
         functionResponse: {
-          ...(msg.toolCallId ? { id: msg.toolCallId } : {}),
+          ...(realId ? { id: realId } : {}),
           name: msg.toolName,
           response: responseObj,
           ...(msg.attachment?.data ? {
