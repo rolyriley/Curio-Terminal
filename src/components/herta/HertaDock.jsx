@@ -59,7 +59,12 @@ export function HertaDock() {
   const syncMode = useStore(hertaStore, (s) => s.syncMode);
   const messages = useStore(hertaStore, (s) => s.messages);
   const isStreaming = useStore(hertaStore, (s) => s.isStreaming);
-  const memoryCount = useStore(memoryStore, (s) => s.items.length);
+  const isCompressing = useStore(hertaStore, (s) => s.isCompressing);
+  const memoryItems = useStore(memoryStore, (s) => s.items);
+  const autoLearnEnabled = useStore(memoryStore, (s) => s.autoLearnEnabled);
+  const memoryCount = memoryItems.length;
+  const sectors = useStore(vaultStore, (s) => s.sectors);
+  const curios = useStore(vaultStore, (s) => s.curios);
   const settings = useStore(settingsStore);
   const cooldownState = useStore(cooldownStore);
   const model = settings.geminiModel;
@@ -75,6 +80,20 @@ export function HertaDock() {
   }, [cooldownState.active.length]);
 
   const attachments = useStore(hertaStore, (s) => s.stagedAttachments);
+  const contextWeight = useMemo(() => {
+    const sys = buildHertaSystemPrompt({
+      sectors,
+      curios,
+      userMemories: memoryItems,
+      autoLearnEnabled,
+    });
+    return estimateThreadTokens({
+      systemInstruction: sys,
+      messages,
+      stagedImagesCount: attachments.length,
+    });
+  }, [sectors, curios, memoryItems, autoLearnEnabled, messages, attachments.length]);
+  const realMsgCount = useMemo(() => messages.filter((m) => !m.synthetic).length, [messages]);
   const [draft, setDraft] = useState('');
   const [sketchOpen, setSketchOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -292,7 +311,7 @@ export function HertaDock() {
   const activeChat = activeChatId ? chats.find((c) => c.id === activeChatId) : null;
 
   const handleNewChat = () => {
-    setAttachments([]);
+    hertaActions.clearStagedAttachments();
     setHistoryOpen(false);
     setRenamingId(null);
     hertaActions.startNewChat();
@@ -300,7 +319,7 @@ export function HertaDock() {
   };
 
   const handleSelectChat = (chatId) => {
-    setAttachments([]);
+    hertaActions.clearStagedAttachments();
     setRenamingId(null);
     setHistoryOpen(false);
     hertaActions.selectChat(chatId);
