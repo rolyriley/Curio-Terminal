@@ -35,6 +35,8 @@ export const vaultStore = createStore({
   focusTick: 0,
   modal: null,
   scratchpadOpen: false,
+  showcaseMode: false,
+  showcaseData: null,
   confirmDialog: null,
   toasts: [],
 });
@@ -94,6 +96,8 @@ export const vaultActions = {
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   setCenterTab: (tab) => set({ centerTab: tab }),
   setModal: (modal) => set({ modal }),
+  openShowcase: (data = null) => set({ showcaseMode: true, showcaseData: data || null }),
+  exitShowcase: () => set({ showcaseMode: false, showcaseData: null }),
   setScratchpadOpen: (open) => set((s) => ({ scratchpadOpen: typeof open === 'boolean' ? open : !s.scratchpadOpen })),
   setInspectCurioId: (id) => set({ inspectCurioId: id }),
   setVaultFilter: (patch) => set(patch),

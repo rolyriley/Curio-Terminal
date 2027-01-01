@@ -28,6 +28,7 @@ import {
 } from '../services/herta/chatModel.js';
 import { normalizeImageUrls, buildMultimodalUserInput, MAX_IMAGES_PER_MESSAGE } from '../lib/imageAttach.js';
 import { buildSynthesisChallengePrompt } from '../lib/graphIntel.js';
+import { estimateDetailedTokenBreakdown } from '../lib/contextWeight.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
 
@@ -46,6 +47,7 @@ export const hertaStore = createStore({
   isStreaming: false,
   isCompressing: false,
   breakMyModel: false,
+  turnTelemetry: [],
   syncMode: 'local',
 });
 
@@ -277,6 +279,10 @@ export const hertaActions = {
     hertaStore.setState({ breakMyModel: Boolean(val) });
   },
 
+  clearTurnTelemetry() {
+    hertaStore.setState({ turnTelemetry: [] });
+  },
+
   async sendMessage(rawText, { imageDataUrl = null, images = [], metadataText = null, breakMyModelOverride = null } = {}) {
     const text = String(rawText || '').trim();
     const imageUrls = normalizeImageUrls({ imageDataUrl, images });
@@ -433,11 +439,16 @@ export const hertaActions = {
       sandboxActive: isSandbox,
     });
 
+    const tokenBreakdown = estimateDetailedTokenBreakdown({
+      systemInstruction,
+      messages: [...priorMessages, userMsg],
+    });
+    const turnStartedAt = Date.now();
     activeAbort = new AbortController();
     let committedText = '';
 
     try {
-      const { modelUsed, interactionId } = await runHertaTurn({
+      const { modelUsed, providerUsed, interactionId, failovers, telemetry } = await runHertaTurn({
         settings,
         primaryModel: activeModelId,
         priorMessages,
@@ -500,8 +511,8 @@ export const hertaActions = {
       }));
       streamingMsgIds.delete(botId);
 
+      const finalBot = getBotMsg();
       if (!isSandbox) {
-        const finalBot = getBotMsg();
         if (interactionId) {
           interactionByChat.set(chatId, { id: interactionId, model: resolvedModel });
         } else {
@@ -520,12 +531,52 @@ export const hertaActions = {
         }
       }
 
-      hertaStore.setState({ isStreaming: false });
+      const finalTelemetryEntry = {
+        id: uid('tel'),
+        chatId,
+        ok: true,
+        latencyMs: telemetry?.latencyMs ?? Math.max(0, finishedAt - turnStartedAt),
+        rounds: telemetry?.rounds ?? 1,
+        requestedModel: telemetry?.requestedModel || activeModelId,
+        modelUsed: resolvedModel,
+        providerUsed: providerUsed || inferProviderForModel(resolvedModel, settings),
+        failovers: telemetry?.failovers || failovers || [],
+        attempts: telemetry?.attempts || [],
+        breakdown: estimateDetailedTokenBreakdown({
+          systemInstruction,
+          messages: [...priorMessages, userMsg, ...(finalBot ? [finalBot] : [])],
+        }),
+        ts: finishedAt,
+      };
+      hertaStore.setState((s) => ({
+        isStreaming: false,
+        turnTelemetry: [finalTelemetryEntry, ...(s.turnTelemetry || [])].slice(0, 25),
+      }));
       playSFX('message');
     } catch (err) {
+      const failedAt = Date.now();
       streamingMsgIds.delete(botId);
-      patchBot((m) => ({ ...m, streaming: false, error: err?.message || 'Request failed.' }));
-      hertaStore.setState({ isStreaming: false });
+      const errMsg = err?.message || 'Request failed.';
+      patchBot((m) => ({ ...m, streaming: false, error: errMsg }));
+      const failedEntry = {
+        id: uid('tel'),
+        chatId,
+        ok: false,
+        error: errMsg,
+        latencyMs: Math.max(0, failedAt - turnStartedAt),
+        rounds: 0,
+        requestedModel: activeModelId,
+        modelUsed: activeModelId,
+        providerUsed: activeProvider,
+        failovers: [],
+        attempts: [],
+        breakdown: tokenBreakdown,
+        ts: failedAt,
+      };
+      hertaStore.setState((s) => ({
+        isStreaming: false,
+        turnTelemetry: [failedEntry, ...(s.turnTelemetry || [])].slice(0, 25),
+      }));
     } finally {
       streamingMsgIds.delete(botId);
       activeAbort = null;

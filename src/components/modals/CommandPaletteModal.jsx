@@ -3,7 +3,15 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { timerStore, timerActions, formatMMSS } from '../../store/timerStore.js';
 import { hertaActions } from '../../store/hertaStore.js';
-import { updateSettings } from '../../services/settings.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
+import { mqttActions } from '../../store/mqttStore.js';
+import {
+  settingsStore,
+  updateSettings,
+  getAvailableModelGroups,
+  toggleLocalLabMode,
+  setWorkspacePreset,
+} from '../../services/settings.js';
 import { rankCommands } from '../../lib/fuzzySearch.js';
 import { UNASSIGNED_SECTOR } from '../../lib/constants.js';
 
@@ -22,6 +30,10 @@ export function CommandPaletteModal() {
   const curios = useStore(vaultStore, (s) => s.curios);
   const sectors = useStore(vaultStore, (s) => s.sectors);
   const timer = useStore(timerStore, (s) => ({ remainingSec: s.remainingSec, running: s.running }));
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const settings = useStore(settingsStore);
+  const localLabEnabled = Boolean(settings.localLab?.enabled);
+  const workspacePreset = settings.workspacePreset || 'workbench';
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -52,6 +64,82 @@ export function CommandPaletteModal() {
 
     const actionItems = [
       {
+        id: 'act-local-lab',
+        group: 'Actions',
+        icon: '🧪',
+        title: localLabEnabled ? 'Disable Local Lab Mode' : 'Enable Local Lab Mode',
+        subtitle: 'Atomically switch MQTT + LLM to local Ubuntu / Tailscale stack',
+        keywords: ['local', 'lab', 'ollama', 'tailscale', 'ubuntu', 'mqtt', 'toggle'],
+        badge: localLabEnabled ? 'ON' : 'OFF',
+        run: closeAnd(() => {
+          const next = toggleLocalLabMode(!localLabEnabled);
+          vaultActions.toast(
+            next.localLab.enabled ? `Local Lab Mode ON → ${next.localLab.llmModel}` : 'Local Lab Mode OFF — restored cloud endpoints.',
+            next.localLab.enabled ? 'success' : 'info',
+          );
+        }),
+      },
+      {
+        id: 'act-sandbox-toggle',
+        group: 'Actions',
+        icon: '◌',
+        title: sandboxActive ? 'Exit Zero-Trace Sandbox' : 'Open Zero-Trace Sandbox',
+        subtitle: 'RAM-only ephemeral chat, scratchpad & graph nodes',
+        keywords: ['sandbox', 'zero-trace', 'ephemeral', 'private', 'memory', 'open', 'close'],
+        badge: sandboxActive ? 'ACTIVE' : 'OS',
+        run: closeAnd(() => sandboxActions.toggleSandbox()),
+      },
+      {
+        id: 'act-preset-exam',
+        group: 'Presets',
+        icon: '🎓',
+        title: 'Switch to Exam Mode',
+        subtitle: 'Hide 3D Lab, Telemetry & Parts Bin; focus Repair & Vault',
+        keywords: ['preset', 'exam', 'mode', 'study', 'focus', 'workspace'],
+        badge: workspacePreset === 'exam' ? 'ACTIVE' : 'MODE',
+        run: closeAnd(() => {
+          setWorkspacePreset('exam');
+          const curTab = vaultStore.getState().centerTab;
+          if (curTab === 'lab' || curTab === 'telemetry') vaultActions.setCenterTab('repair');
+        }),
+      },
+      {
+        id: 'act-preset-workbench',
+        group: 'Presets',
+        icon: '🛠',
+        title: 'Switch to Workbench Mode',
+        subtitle: 'Prioritize 3D Hologram Lab, Hardware Telemetry & Parts Bin',
+        keywords: ['preset', 'workbench', 'bench', 'mode', 'robotics', 'hardware', 'workspace'],
+        badge: workspacePreset === 'workbench' ? 'ACTIVE' : 'MODE',
+        run: closeAnd(() => setWorkspacePreset('workbench')),
+      },
+      {
+        id: 'act-preset-commute',
+        group: 'Presets',
+        icon: '📱',
+        title: 'Switch to Commute Mode',
+        subtitle: 'Enlarged touch targets + 1-thumb Repair & Inbox bottom bar',
+        keywords: ['preset', 'commute', 'mobile', 'mode', 'touch', 'workspace'],
+        badge: workspacePreset === 'commute' ? 'ACTIVE' : 'MODE',
+        run: closeAnd(() => {
+          setWorkspacePreset('commute');
+          updateSettings({ ui: { sidebarOpen: false } });
+        }),
+      },
+      {
+        id: 'act-exam-pace',
+        group: 'Actions',
+        icon: '⏱',
+        title: 'Start Exam Pace Timer',
+        subtitle: 'Open dual-mode clock in Exam Pace mode',
+        keywords: ['exam', 'pace', 'timer', 'clock', 'questions', 'marks', 'start'],
+        badge: 'TIMER',
+        run: () => {
+          timerActions.setMode('exam');
+          vaultActions.setModal('timer');
+        },
+      },
+      {
         id: 'act-timer-toggle',
         group: 'Actions',
         icon: timer.running ? '⏸' : '▶',
@@ -70,6 +158,77 @@ export function CommandPaletteModal() {
         keywords: ['pomodoro', 'timer', 'reset', 'focus'],
         badge: 'ACT',
         run: closeAnd(() => timerActions.reset()),
+      },
+      {
+        id: 'act-parts-bin',
+        group: 'Actions',
+        icon: '🔩',
+        title: 'Open Parts Bin & Salvage Inventory',
+        subtitle: 'Search owned bearings, fasteners, encoders, motors & stock',
+        keywords: ['parts', 'bin', 'inventory', 'salvage', 'bearings', 'motors', 'stock'],
+        badge: 'HW',
+        run: () => vaultActions.setModal('parts-bin'),
+      },
+      {
+        id: 'act-concept-diff',
+        group: 'Actions',
+        icon: '⚖',
+        title: 'Open Concept Diff Matrix',
+        subtitle: 'Pin 2 Curios side-by-side to compare Lore, Spec & Traps',
+        keywords: ['diff', 'matrix', 'compare', 'concept', 'contrast', 'pair'],
+        badge: 'STUDY',
+        run: () => vaultActions.setModal('concept-diff'),
+      },
+      {
+        id: 'act-pack-export',
+        group: 'Actions',
+        icon: '📦',
+        title: 'Export Subject Pack / Obsidian .md ZIP',
+        subtitle: 'Share sanitized .curio-pack.json or Markdown vault zip',
+        keywords: ['export', 'pack', 'share', 'obsidian', 'markdown', 'zip', 'subject'],
+        badge: 'EXP',
+        run: () => vaultActions.setModal('pack-export'),
+      },
+      {
+        id: 'act-pack-import',
+        group: 'Actions',
+        icon: '📂',
+        title: 'Import Subject Pack / Markdown Notes',
+        subtitle: 'Git-style diff preview preserving personal SM-2 intervals',
+        keywords: ['import', 'pack', 'obsidian', 'markdown', 'zip', 'diff'],
+        badge: 'IMP',
+        run: () => vaultActions.setModal('pack-import'),
+      },
+      {
+        id: 'act-showcase-export',
+        group: 'Actions',
+        icon: '🌐',
+        title: 'Generate Read-Only Showcase Bundle',
+        subtitle: 'Export sanitized .curio-showcase.json portfolio bundle',
+        keywords: ['showcase', 'generate', 'export', 'portfolio', 'read-only'],
+        badge: 'SHARE',
+        run: () => vaultActions.setModal('showcase-export'),
+      },
+      {
+        id: 'act-showcase-open',
+        group: 'Actions',
+        icon: '👁',
+        title: 'Open Read-Only Showcase Viewer',
+        subtitle: 'Inspect a .curio-showcase.json without chat, memory, or MQTT',
+        keywords: ['showcase', 'viewer', 'open', 'read-only', 'demo'],
+        badge: 'VIEW',
+        run: closeAnd(() => vaultActions.openShowcase()),
+      },
+      {
+        id: 'act-halt',
+        group: 'Safety',
+        icon: '■',
+        title: 'EMERGENCY HARDWARE HALT (Software Stop)',
+        subtitle: 'Latch software HALT & publish MQTT emergency stop (not a hardware E-stop)',
+        keywords: ['halt', 'stop', 'emergency', 'kill', 'estop', 'mqtt', 'safety'],
+        badge: 'HALT',
+        badgeClass: 'bg-rose-600/30 text-rose-200 border-rose-400/60',
+        run: closeAnd(() => mqttActions.triggerEmergencyHalt('Command Palette HALT')),
       },
       {
         id: 'act-focus-herta',
@@ -128,7 +287,7 @@ export function CommandPaletteModal() {
         group: 'Actions',
         icon: '⚙',
         title: 'Open Settings',
-        subtitle: 'Gemini BYOK key, model & MQTT broker config',
+        subtitle: 'LLM keys, failover, Local Lab & MQTT broker config',
         keywords: ['settings', 'config', 'api', 'key', 'model', 'mqtt', 'broker'],
         badge: 'SYS',
         run: () => vaultActions.setModal('settings'),
@@ -165,6 +324,26 @@ export function CommandPaletteModal() {
       },
     ];
 
+    const groups = getAvailableModelGroups(settings);
+    const modelEntries = [
+      ...groups.gemini.map((m) => ({ m, p: 'Gemini' })),
+      ...groups.openai.map((m) => ({ m, p: 'OpenAI' })),
+      ...groups.claude.map((m) => ({ m, p: 'Claude' })),
+      ...groups.custom.map((m) => ({ m, p: 'Custom' })),
+    ].map(({ m, p }) => ({
+      id: `model-${m}`,
+      group: 'Models',
+      icon: '◈',
+      title: `Switch Model → ${m}`,
+      subtitle: `Provider: ${p}${settings.geminiModel === m ? ' (active)' : ''}`,
+      keywords: ['model', 'llm', 'switch', 'ai', p, m],
+      badge: settings.geminiModel === m ? 'ACTIVE' : p.toUpperCase(),
+      run: closeAnd(() => {
+        updateSettings({ geminiModel: m });
+        vaultActions.toast(`Active LLM switched to ${m}`, 'info');
+      }),
+    }));
+
     const curioItems = curios.map((c) => {
       const sec = sectorMap.get(c.sectorId) || UNASSIGNED_SECTOR;
       const statusLabel = c.drillable === false ? 'ARCHIVE' : c.status === 'repaired' ? 'OK' : 'CORRUPT';
@@ -186,8 +365,8 @@ export function CommandPaletteModal() {
       };
     });
 
-    return [...tabItems, ...actionItems, ...curioItems];
-  }, [curios, sectorMap, timer.running, timer.remainingSec]);
+    return [...tabItems, ...actionItems, ...modelEntries, ...curioItems];
+  }, [curios, sectorMap, timer.running, timer.remainingSec, localLabEnabled, sandboxActive, workspacePreset, settings]);
 
   const filtered = useMemo(() => rankCommands(allItems, query), [allItems, query]);
 

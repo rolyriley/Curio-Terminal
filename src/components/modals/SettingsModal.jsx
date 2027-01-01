@@ -74,6 +74,10 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
   const [mqttClientId, setMqttClientId] = useState('');
   const [autoConnect, setAutoConnect] = useState(false);
 
+  const [localMqttUrl, setLocalMqttUrl] = useState('ws://100.64.0.1:9001/mqtt');
+  const [localLlmBaseUrl, setLocalLlmBaseUrl] = useState('http://100.64.0.1:11434/v1');
+  const [localLlmModel, setLocalLlmModel] = useState('qwen2.5-coder:7b');
+
   const [testingProvider, setTestingProvider] = useState(null);
   const [testResult, setTestResult] = useState(null);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -100,6 +104,9 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
     setMqttTopics(settings.mqtt.topics.join(', '));
     setMqttClientId(settings.mqtt.clientId);
     setAutoConnect(settings.mqtt.autoConnect);
+    setLocalMqttUrl(settings.localLab?.mqttUrl || 'ws://100.64.0.1:9001/mqtt');
+    setLocalLlmBaseUrl(settings.localLab?.llmBaseUrl || 'http://100.64.0.1:11434/v1');
+    setLocalLlmModel(settings.localLab?.llmModel || 'qwen2.5-coder:7b');
     setTestResult(null);
     setTestingProvider(null);
     setLiveModels([]);
@@ -146,6 +153,12 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
         chain: fallbackChain.length > 0 ? fallbackChain : [...DEFAULT_FALLBACK_CHAIN],
       },
       mqtt: { url: mqttUrl.trim(), username: mqttUser, password: mqttPass, topics, clientId: mqttClientId.trim(), autoConnect },
+      localLab: {
+        ...(settings.localLab || {}),
+        mqttUrl: localMqttUrl.trim() || 'ws://100.64.0.1:9001/mqtt',
+        llmBaseUrl: localLlmBaseUrl.trim().replace(/\/+$/, '') || 'http://100.64.0.1:11434/v1',
+        llmModel: localLlmModel.trim() || 'qwen2.5-coder:7b',
+      },
     });
     vaultActions.toast('Settings saved to localStorage.', 'success');
     vaultActions.setModal(null);
@@ -238,12 +251,15 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
           <button type="button" onClick={() => vaultActions.setModal(null)} className="btn !px-2.5 !py-1 cursor-pointer">✕</button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 bg-void p-1 rounded-xl border border-slate-800">
+        <div className="grid grid-cols-3 gap-1 bg-void p-1 rounded-xl border border-slate-800">
           <button type="button" onClick={() => setTab('ai')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'ai' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
-            ◈ Herta AI (BYOK)
+            ◈ Herta AI
           </button>
           <button type="button" onClick={() => setTab('mqtt')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'mqtt' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
-            📡 MQTT Bridge
+            📡 MQTT
+          </button>
+          <button type="button" onClick={() => setTab('local')} className={`py-1.5 rounded-lg text-xs font-mono cursor-pointer ${tab === 'local' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            🧪 Local Lab
           </button>
         </div>
 
@@ -570,7 +586,7 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
               </div>
             </div>
           </div>
-        ) : (
+        ) : tab === 'mqtt' ? (
           <div className="space-y-3">
             <div>
               <label className="hud-label block mb-1">Broker WebSocket URL (wss://)</label>
@@ -620,6 +636,49 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
             </div>
             <p className="text-[10px] text-slate-400">
               Credentials stay strictly in localStorage. Compatible with HiveMQ Cloud, EMQX Cloud, and TLS-wrapped Mosquitto WebSockets.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="p-2.5 rounded-xl bg-emerald-950/25 border border-emerald-500/35 text-[11px] text-emerald-100 leading-relaxed">
+              <strong>1-Click Local Lab Mode</strong> atomically switches both MQTT and Herta&apos;s LLM endpoint to your local Ubuntu / Tailscale / LAN stack, and restores cloud endpoints cleanly when toggled off.
+            </div>
+            <div>
+              <label className="hud-label block mb-1">Local MQTT WebSocket URL</label>
+              <input
+                value={localMqttUrl}
+                onChange={(e) => setLocalMqttUrl(e.target.value)}
+                placeholder="ws://<tailscale-ip>:9001/mqtt"
+                className="input-hud font-mono text-xs"
+              />
+              <p className="mt-1 text-[10px] font-mono text-slate-400">
+                Supports Tailscale (<code>100.64.x.x</code> / <code>*.ts.net</code>), LAN (<code>192.168.x.x</code>), or <code>localhost</code>. Use <code>wss://</code> if serving over HTTPS.
+              </p>
+            </div>
+            <div>
+              <label className="hud-label block mb-1">Local Ollama / OpenAI-Compatible Base URL</label>
+              <input
+                value={localLlmBaseUrl}
+                onChange={(e) => setLocalLlmBaseUrl(e.target.value)}
+                placeholder="http://<tailscale-ip>:11434/v1"
+                className="input-hud font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="hud-label block mb-1">Local Model ID</label>
+              <input
+                value={localLlmModel}
+                onChange={(e) => setLocalLlmModel(e.target.value)}
+                placeholder="qwen2.5-coder:7b"
+                className="input-hud font-mono text-xs"
+              />
+            </div>
+            <p className="text-[10px] font-mono text-slate-400">
+              Current Local Lab status:{' '}
+              <span className={settings.localLab?.enabled ? 'text-emerald-300 font-bold' : 'text-slate-300'}>
+                {settings.localLab?.enabled ? 'ACTIVE' : 'STANDBY'}
+              </span>
+              . Toggle directly from the TopBar or Command Palette (<code>Ctrl+K</code>).
             </p>
           </div>
         )}
