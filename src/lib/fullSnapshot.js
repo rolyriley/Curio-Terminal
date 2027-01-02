@@ -3,6 +3,8 @@
  * Strictly EXCLUDES API keys, MQTT passwords, OAuth tokens, and raw base64 image blobs.
  */
 
+import { normalizeGraphPrefs } from './graphConstellation.js';
+
 export const FULL_SNAPSHOT_SCHEMA = 'curio-terminal-full-snapshot';
 export const FULL_SNAPSHOT_VERSION = 3;
 
@@ -102,6 +104,7 @@ export function buildFullWorkspaceSnapshot(state = {}) {
       scratchInbox: stripBase64Deep(state.scratchInbox || []),
       theme: state.theme || 'default',
       shortcutOverrides: stripBase64Deep(state.shortcutOverrides || {}),
+      graphPrefs: state.graphPrefs ? stripBase64Deep(normalizeGraphPrefs(state.graphPrefs)) : null,
       settings: stripSecretsFromSettings(state.settings || {}),
     },
   };

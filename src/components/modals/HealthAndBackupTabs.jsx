@@ -14,6 +14,7 @@ import { kanbanStore, kanbanActions } from '../../store/kanbanStore.js';
 import { reviewLogStore, reviewLogActions } from '../../store/reviewLogStore.js';
 import { inboxStore, inboxActions } from '../../store/inboxStore.js';
 import { shortcutStore, shortcutActions } from '../../store/shortcutStore.js';
+import { graphPrefsStore, graphPrefsActions } from '../../store/graphPrefsStore.js';
 import { mqttStore } from '../../store/mqttStore.js';
 import { offlineQueueStore } from '../../services/offlineQueue.js';
 import { settingsStore, updateSettings } from '../../services/settings.js';
@@ -50,6 +51,7 @@ function gatherSnapshotState() {
     scratchInbox: inboxStore.getState().items,
     theme: ss.theme || 'default',
     shortcutOverrides: shortcutStore.getState().overrides,
+    graphPrefs: graphPrefsStore.getState().prefs,
     settings: ss,
   };
 }
@@ -175,6 +177,7 @@ export function FullBackupTab() {
     if (Array.isArray(c.partsBin)) c.partsBin.forEach((item) => inventoryActions.addItem(item));
     if (Array.isArray(c.scratchInbox)) c.scratchInbox.forEach((item) => { if (item?.text) inboxActions.addItem({ text: item.text, source: item.source || 'restore' }); });
     if (c.shortcutOverrides) shortcutActions.replaceOverrides(c.shortcutOverrides);
+    if (c.graphPrefs && typeof c.graphPrefs === 'object') graphPrefsActions.replaceFromBackup(c.graphPrefs);
     if (c.theme) updateSettings({ theme: c.theme });
     setPendingSnapshot(null);
     setPreview(null);

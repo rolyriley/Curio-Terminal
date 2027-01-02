@@ -28,6 +28,7 @@ import { normalizeConceptDiff, toFirestoreConceptDiff, sortConceptDiffs } from '
 import { normalizeInventoryItem, toFirestoreInventoryItem, sortInventoryItems } from './inventory/inventoryModel.js';
 import { offlineQueue, isLikelyNetworkError } from './offlineQueue.js';
 import { stripBase64ImagesForStorage } from '../lib/imageAttach.js';
+import { toFirestoreGraphPrefs } from '../lib/graphConstellation.js';
 
 const SENSITIVE_FIELD_RE = /(api[_-]?key|password|secret|access[_-]?token)/i;
 
@@ -60,6 +61,7 @@ const userDoc = (name, id) => doc(fbDb, 'artifacts', APP_ID, 'users', currentUse
 const userChatMessagesCol = (chatId) => collection(fbDb, 'artifacts', APP_ID, 'users', currentUser.uid, 'chats', String(chatId), 'messages');
 const userChatMessageDoc = (chatId, msgId) => doc(fbDb, 'artifacts', APP_ID, 'users', currentUser.uid, 'chats', String(chatId), 'messages', String(msgId));
 const ready = () => Boolean(fbDb && currentUser);
+const isSignedInNonAnonymous = () => Boolean(ready() && currentUser && !currentUser.isAnonymous);
 
 function notifyAuth() {
   const meta = { configured: isConfigured, ready: ready() };
@@ -240,6 +242,49 @@ export const CloudSync = {
       autoLearnEnabled: norm.autoLearnEnabled,
     });
   }),
+
+  // --- Knowledge Graph Preferences (artifacts/{APP_ID}/users/{uid}/meta/settings -> graphPrefs) ---
+  listenGraphPrefs(onData) {
+    if (!isSignedInNonAnonymous()) return () => {};
+    return onSnapshot(
+      userDoc('meta', 'settings'),
+      (snap) => {
+        if (snap.exists()) {
+          const gp = snap.data()?.graphPrefs;
+          if (gp && typeof gp === 'object') onData(gp);
+        }
+      },
+      (err) => console.error('Graph prefs sync error:', err),
+    );
+  },
+
+  async saveGraphPrefs(prefs) {
+    if (!isSignedInNonAnonymous() || !prefs) return;
+    const clean = stripSensitiveAndBase64(toFirestoreGraphPrefs(prefs));
+    if (isBrowserOffline()) {
+      await offlineQueue.enqueue({
+        op: 'save',
+        entity: 'metaSettingsGraphPrefs',
+        entityId: 'settings',
+        payload: clean,
+      });
+      return;
+    }
+    try {
+      await setDoc(userDoc('meta', 'settings'), { graphPrefs: clean }, { merge: true });
+    } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await offlineQueue.enqueue({
+          op: 'save',
+          entity: 'metaSettingsGraphPrefs',
+          entityId: 'settings',
+          payload: clean,
+        });
+      } else {
+        console.error('Save graph prefs failed:', err);
+      }
+    }
+  },
 
   // --- Scratch Inbox (artifacts/{APP_ID}/users/{uid}/scratchInbox/{itemId}) ---
   listenScratchInbox(onData) {
@@ -456,6 +501,10 @@ function setupOfflineReplay() {
       await setDoc(userDoc('conceptDiffs', entityId), toFirestoreConceptDiff(payload));
     } else if (entity === 'inventory' && payload) {
       await setDoc(userDoc('inventory', entityId), toFirestoreInventoryItem(payload));
+    } else if (entity === 'metaSettingsGraphPrefs' && payload) {
+      if (isSignedInNonAnonymous()) {
+        await setDoc(userDoc('meta', 'settings'), { graphPrefs: stripSensitiveAndBase64(toFirestoreGraphPrefs(payload)) }, { merge: true });
+      }
     } else if (entity && entity !== '__generic__' && payload) {
       await setDoc(userDoc(entity, entityId), stripSensitiveAndBase64(payload));
     }

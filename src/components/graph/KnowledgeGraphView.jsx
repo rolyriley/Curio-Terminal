@@ -3,6 +3,7 @@ import ForceGraph2D from 'react-force-graph-2d';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { synapseStore, synapseActions } from '../../store/synapseStore.js';
+import { graphPrefsStore, graphPrefsActions } from '../../store/graphPrefsStore.js';
 import { settingsStore } from '../../services/settings.js';
 import { buildGraphData, idOf } from './graphBuilder.js';
 import { GraphInspectorDrawer } from './GraphInspectorDrawer.jsx';
@@ -17,16 +18,8 @@ import {
   searchGraphCurios,
 } from '../../lib/synapseModel.js';
 import {
-  DEFAULT_GRAPH_OPTS,
-  CIRCLE_PRESET_FORCES,
   CIRCLE_VELOCITY_DECAY,
   DEFAULT_VELOCITY_DECAY,
-  loadCircleMode,
-  saveCircleMode,
-  loadGraphViewPrefs,
-  saveGraphViewPrefs,
-  enableCirclePreset,
-  disableCirclePreset,
   getGraphNodeRadius,
   createRadialGravityForce,
   createCollisionForce,
@@ -102,7 +95,6 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const containerRef = useRef(null);
   const fgRef = useRef(null);
   const positionsRef = useRef(new Map());
-  const savedForcesRef = useRef(null);
   const draggingNodeIdRef = useRef(null);
   const isPanningRef = useRef(false);
   const fitTimerRef = useRef(null);
@@ -113,19 +105,11 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const rightRepelRef = useRef({ active: false, sx: 0, sy: 0, worldX: 0, worldY: 0 });
   const searchWrapRef = useRef(null);
 
-  const initialCircleRef = useRef(null);
-  if (initialCircleRef.current === null) {
-    initialCircleRef.current = loadCircleMode();
-  }
+  const prefs = useStore(graphPrefsStore, (s) => s.prefs);
+  const prefsSaveState = useStore(graphPrefsStore, (s) => s.saveState);
+  const circleMode = prefs.circleMode;
 
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [circleMode, setCircleMode] = useState(initialCircleRef.current);
-  const [viewPrefs, setViewPrefs] = useState(() => loadGraphViewPrefs());
-  const [opts, setOpts] = useState(() => (
-    initialCircleRef.current
-      ? { ...DEFAULT_GRAPH_OPTS, ...CIRCLE_PRESET_FORCES, compactDots: true }
-      : { ...DEFAULT_GRAPH_OPTS }
-  ));
   const [showSettings, setShowSettings] = useState(false);
   const [connectionFilter, setConnectionFilter] = useState('all'); // 'all' | 'synapse' | 'intra'
   const [activePathwayId, setActivePathwayId] = useState('');
@@ -149,23 +133,34 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const [tempTitle, setTempTitle] = useState('');
   const [addingTemp, setAddingTemp] = useState(false);
 
-  const viewPrefsRef = useRef(viewPrefs);
-  viewPrefsRef.current = viewPrefs;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const frozenRef = useRef(frozen);
   frozenRef.current = frozen;
 
-  const effectiveBreathingGlow = (viewPrefs.breathingGlow ?? !isDaylight) && !isDaylight;
+  const effectiveBreathingGlow = (prefs.breathingGlow ?? !isDaylight) && !isDaylight;
   const graphReady = size.width > 0 && size.height > 0;
-  const compactConstellation = circleMode && opts.compactDots;
+  const compactConstellation = circleMode && prefs.compactDots;
 
-  const updateViewPrefs = useCallback((patch) => {
-    setViewPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      saveGraphViewPrefs(next);
-      return next;
-    });
+  const updatePrefs = useCallback((patch, options = {}) => {
+    graphPrefsActions.updatePrefs(patch, options);
+    if (patch.clockMode === true) {
+      if (fitTimerRef.current) clearTimeout(fitTimerRef.current);
+      fitTimerRef.current = setTimeout(() => {
+        fgRef.current?.zoomToFit(420, 108);
+        fitTimerRef.current = null;
+      }, 90);
+    }
+  }, []);
+
+  const handleResetGraphDefaults = useCallback(() => {
+    graphPrefsActions.resetDefaults();
+    if (!frozenRef.current) {
+      fgRef.current?.d3ReheatSimulation();
+    }
+    vaultActions.toast('Graph display & physics reset to defaults.', 'info');
   }, []);
 
   // Debounce multi-field search (120ms)
@@ -237,7 +232,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
     showModels,
     showOrphans,
     colorMode,
-  } = opts;
+  } = prefs;
 
   // Unfiltered base graph (used by Inspector drawer to always list all connected synapses)
   const baseGraphData = useMemo(() => buildGraphData({
@@ -273,21 +268,21 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
   graphNodesRef.current = graphData.nodes;
 
-  // Force registration & updates
+  // Force registration & updates (initialized strictly from hydrated prefs — never clobbered on mount)
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg || !graphReady) return;
-    fg.d3Force('charge')?.strength(-opts.repel);
-    fg.d3Force('link')?.distance(opts.distance);
+    fg.d3Force('charge')?.strength(-prefs.repel);
+    fg.d3Force('link')?.distance(prefs.distance);
 
     if (!radialForceRef.current) {
-      radialForceRef.current = createRadialGravityForce(opts.centralGravity);
+      radialForceRef.current = createRadialGravityForce(prefs.centralGravity);
     } else {
-      radialForceRef.current.strength(opts.centralGravity);
+      radialForceRef.current.strength(prefs.centralGravity);
     }
     fg.d3Force('radialGravity', radialForceRef.current);
 
-    const collideEnabled = circleMode || opts.centralGravity > 0;
+    const collideEnabled = circleMode || prefs.centralGravity > 0;
     const collidePadding = circleMode ? 9 : 6;
     const radiusAccessor = (n) => getGraphNodeRadius(n, { compactDots: compactConstellation });
     if (!collisionForceRef.current) {
@@ -308,12 +303,12 @@ export function KnowledgeGraphView({ onOpenModel }) {
     if (!frozenRef.current) {
       fg.d3ReheatSimulation();
     }
-  }, [opts.repel, opts.distance, opts.centralGravity, circleMode, compactConstellation, graphData, graphReady]);
+  }, [prefs.repel, prefs.distance, prefs.centralGravity, circleMode, compactConstellation, graphData, graphReady]);
 
   // Unified zero-churn RAF loop: Graph Orbit + Right-Click Repel
   useEffect(() => {
-    const needOrbit = viewPrefs.orbitEnabled && viewPrefs.orbitSpeed > 0;
-    const needRepel = viewPrefs.rightClickRepel;
+    const needOrbit = prefs.orbitEnabled && prefs.orbitSpeed > 0;
+    const needRepel = prefs.rightClickRepel;
     if (!needOrbit && !needRepel) return undefined;
 
     let rafId = 0;
@@ -322,7 +317,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
     const tick = (now) => {
       const dtMs = Math.min(50, Math.max(1, now - (lastFrameMsRef.current || now)));
       lastFrameMsRef.current = now;
-      const vp = viewPrefsRef.current;
+      const vp = prefsRef.current;
       const nodes = graphNodesRef.current;
 
       if (vp.orbitEnabled && vp.orbitSpeed > 0 && !draggingNodeIdRef.current && !isPanningRef.current && !frozenRef.current) {
@@ -352,7 +347,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [viewPrefs.orbitEnabled, viewPrefs.orbitSpeed, viewPrefs.rightClickRepel]);
+  }, [prefs.orbitEnabled, prefs.orbitSpeed, prefs.rightClickRepel]);
 
   const scheduleFit = useCallback((delayMs = 150, durationMs = 450, padding = 48) => {
     if (fitTimerRef.current) clearTimeout(fitTimerRef.current);
@@ -363,20 +358,11 @@ export function KnowledgeGraphView({ onOpenModel }) {
   }, []);
 
   const handleToggleCircleMode = useCallback(() => {
-    if (!circleMode) {
-      const { nextOpts, savedForces } = enableCirclePreset(opts);
-      savedForcesRef.current = savedForces;
-      setOpts(nextOpts);
-      setCircleMode(true);
-      saveCircleMode(true);
-      scheduleFit(450, 450, 48);
-    } else {
-      const restored = disableCirclePreset(opts, savedForcesRef.current);
-      setOpts(restored);
-      setCircleMode(false);
-      saveCircleMode(false);
+    const next = graphPrefsActions.toggleCircleMode();
+    if (next.circleMode) {
+      scheduleFit(450, 450, next.clockMode ? 108 : 48);
     }
-  }, [circleMode, opts, scheduleFit]);
+  }, [scheduleFit]);
 
   const handleToggleFrozen = useCallback(() => {
     setFrozen((prev) => {
@@ -498,7 +484,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       || (q && !matchesSearch)
       || (highlightSet.size > 0 && !isHertaHit && !q);
 
-    const vp = viewPrefsRef.current;
+    const vp = prefsRef.current;
     const curTheme = themeRef.current;
     const clockDim = vp.clockMode && !isFocusedNode ? 0.42 : 1;
     const glowActive = (vp.breathingGlow ?? (curTheme !== 'daylight')) && curTheme !== 'daylight';
@@ -668,7 +654,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       forceVisible,
       isSector: node.type === 'sector',
     });
-    const showThisLabel = opts.showLabels && (!isDimmed || isHover) && (
+    const showThisLabel = prefs.showLabels && (!isDimmed || isHover) && (
       compactConstellation
         ? labelAlpha > 0.02
         : (isTag ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.6 || node.type === 'sector' || matchesSearch || isHertaHit || isSelected || (cascade && inCascade))
@@ -734,7 +720,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.restore();
     }
     ctx.restore();
-  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade, isDaylight, compactConstellation, localRootId, inspector]);
+  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, prefs.showLabels, cascade, isDaylight, compactConstellation, localRootId, inspector]);
 
   const paintPointerArea = useCallback((node, color, ctx) => {
     const isTouch = typeof window !== 'undefined' && window.innerWidth < 768;
@@ -836,7 +822,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       || (inspector.edge.synapseId && inspector.edge.synapseId === l.synapseId)
     );
     const isHoveredEdge = hoveredLinkId && hoveredLinkId === l.id;
-    const clockDim = viewPrefsRef.current.clockMode && !isInspectedEdge && !isHoveredEdge ? 0.42 : 1;
+    const clockDim = prefsRef.current.clockMode && !isInspectedEdge && !isHoveredEdge ? 0.42 : 1;
 
     if (isDaylight) {
       if (isInspectedEdge || isHoveredEdge) return '#4f46e5';
@@ -920,7 +906,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
   }, [inspector, hoveredLinkId, isDaylight]);
 
   const handleRenderFramePost = useCallback((ctx, globalScale) => {
-    const vp = viewPrefsRef.current;
+    const vp = prefsRef.current;
     if (vp.clockMode) {
       const bounds = computeGraphBounds(graphNodesRef.current);
       drawAnalogClockOverlay(ctx, {
@@ -1021,16 +1007,16 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const wireTgtCurio = wireDraft ? curios.find((c) => c.id === wireDraft.targetId) : null;
 
   const needsContinuousRedraw = Boolean(
-    viewPrefs.clockMode
-    || (viewPrefs.orbitEnabled && viewPrefs.orbitSpeed > 0)
+    prefs.clockMode
+    || (prefs.orbitEnabled && prefs.orbitSpeed > 0)
     || effectiveBreathingGlow
-    || viewPrefs.rightClickRepel,
+    || prefs.rightClickRepel,
   );
 
   const handleContainerPointerDown = (e) => {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    if (e.button === 2 && viewPrefsRef.current.rightClickRepel) {
+    if (e.button === 2 && prefsRef.current.rightClickRepel) {
       rightRepelRef.current.active = true;
       rightRepelRef.current.sx = e.clientX - rect.left;
       rightRepelRef.current.sy = e.clientY - rect.top;
@@ -1048,7 +1034,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
   };
 
   const handleContextMenu = (e) => {
-    if (viewPrefsRef.current.rightClickRepel) {
+    if (prefsRef.current.rightClickRepel) {
       e.preventDefault();
     }
   };
@@ -1098,7 +1084,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
           linkCanvasObjectMode={() => 'after'}
           linkCanvasObject={paintLinkLabel}
           linkLineDash={(l) => (l.kind === 'ghost' ? [4, 4] : null)}
-          linkDirectionalArrowLength={(l) => (opts.showArrows && l.directed ? 5 : 0)}
+          linkDirectionalArrowLength={(l) => (prefs.showArrows && l.directed ? 5 : 0)}
           linkDirectionalArrowRelPos={0.82}
           onRenderFramePost={handleRenderFramePost}
           d3VelocityDecay={circleMode ? CIRCLE_VELOCITY_DECAY : DEFAULT_VELOCITY_DECAY}
@@ -1284,8 +1270,8 @@ export function KnowledgeGraphView({ onOpenModel }) {
           </button>
           <select
             aria-label="Graph node color mode"
-            value={opts.colorMode || 'sm2'}
-            onChange={(e) => setOpts((o) => ({ ...o, colorMode: e.target.value }))}
+            value={prefs.colorMode || 'sm2'}
+            onChange={(e) => updatePrefs({ colorMode: e.target.value })}
             className="input-hud !w-auto !py-1.5 !px-2 !text-[10px] font-mono !rounded-lg backdrop-blur-md"
           >
             <option value="subject">By Subject</option>
@@ -1554,7 +1540,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
           ].map(([k, lbl]) => (
             <label key={k} className="flex items-center justify-between text-slate-300 cursor-pointer">
               <span>{lbl}</span>
-              <input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />
+              <input type="checkbox" checked={prefs[k]} onChange={(e) => updatePrefs({ [k]: e.target.checked })} />
             </label>
           ))}
 
@@ -1564,38 +1550,38 @@ export function KnowledgeGraphView({ onOpenModel }) {
               <span>Compact Constellation Dots</span>
               <input
                 type="checkbox"
-                checked={opts.compactDots}
-                onChange={(e) => setOpts((o) => ({ ...o, compactDots: e.target.checked }))}
+                checked={prefs.compactDots}
+                onChange={(e) => updatePrefs({ compactDots: e.target.checked })}
               />
             </label>
             <label className="flex items-center justify-between text-slate-300 cursor-pointer">
               <span>◷ Clock Mode</span>
               <input
                 type="checkbox"
-                checked={viewPrefs.clockMode}
-                onChange={(e) => updateViewPrefs({ clockMode: e.target.checked })}
+                checked={prefs.clockMode}
+                onChange={(e) => updatePrefs({ clockMode: e.target.checked })}
               />
             </label>
             <label className="flex items-center justify-between text-slate-300 cursor-pointer">
               <span>Graph Orbit</span>
               <input
                 type="checkbox"
-                checked={viewPrefs.orbitEnabled}
-                onChange={(e) => updateViewPrefs({ orbitEnabled: e.target.checked })}
+                checked={prefs.orbitEnabled}
+                onChange={(e) => updatePrefs({ orbitEnabled: e.target.checked })}
               />
             </label>
             <label className="block">
               <div className="flex justify-between text-[10px] text-slate-400">
                 <span>Orbit Speed</span>
-                <span>{viewPrefs.orbitSpeed.toFixed(5)} rad/ms</span>
+                <span>{prefs.orbitSpeed.toFixed(5)} rad/ms</span>
               </div>
               <input
                 type="range"
                 min="0"
                 max="0.001"
                 step="0.00001"
-                value={viewPrefs.orbitSpeed}
-                onChange={(e) => updateViewPrefs({ orbitSpeed: Number(e.target.value) })}
+                value={prefs.orbitSpeed}
+                onChange={(e) => updatePrefs({ orbitSpeed: Number(e.target.value) }, { debounceMs: 150 })}
                 className="w-full"
               />
             </label>
@@ -1603,16 +1589,16 @@ export function KnowledgeGraphView({ onOpenModel }) {
               <span>Breathing Glow</span>
               <input
                 type="checkbox"
-                checked={viewPrefs.breathingGlow ?? !isDaylight}
-                onChange={(e) => updateViewPrefs({ breathingGlow: e.target.checked })}
+                checked={prefs.breathingGlow ?? !isDaylight}
+                onChange={(e) => updatePrefs({ breathingGlow: e.target.checked })}
               />
             </label>
             <label className="flex items-center justify-between text-slate-300 cursor-pointer">
               <span>Right-Click Repel</span>
               <input
                 type="checkbox"
-                checked={viewPrefs.rightClickRepel}
-                onChange={(e) => updateViewPrefs({ rightClickRepel: e.target.checked })}
+                checked={prefs.rightClickRepel}
+                onChange={(e) => updatePrefs({ rightClickRepel: e.target.checked })}
               />
             </label>
           </div>
@@ -1620,17 +1606,36 @@ export function KnowledgeGraphView({ onOpenModel }) {
           <div className="pt-2 border-t border-slate-800 space-y-2">
             <div className="hud-label">Physics</div>
             <label className="block">
-              <div className="flex justify-between text-[10px] text-slate-400"><span>Repulsion</span><span>{opts.repel}</span></div>
-              <input type="range" min="80" max="900" value={opts.repel} onChange={(e) => setOpts((o) => ({ ...o, repel: Number(e.target.value) }))} className="w-full" />
+              <div className="flex justify-between text-[10px] text-slate-400"><span>Repulsion</span><span>{prefs.repel}</span></div>
+              <input type="range" min="80" max="900" value={prefs.repel} onChange={(e) => updatePrefs({ repel: Number(e.target.value) }, { debounceMs: 150 })} className="w-full" />
             </label>
             <label className="block">
-              <div className="flex justify-between text-[10px] text-slate-400"><span>Link Distance</span><span>{opts.distance}</span></div>
-              <input type="range" min="30" max="260" value={opts.distance} onChange={(e) => setOpts((o) => ({ ...o, distance: Number(e.target.value) }))} className="w-full" />
+              <div className="flex justify-between text-[10px] text-slate-400"><span>Link Distance</span><span>{prefs.distance}</span></div>
+              <input type="range" min="30" max="260" value={prefs.distance} onChange={(e) => updatePrefs({ distance: Number(e.target.value) }, { debounceMs: 150 })} className="w-full" />
             </label>
             <label className="block">
-              <div className="flex justify-between text-[10px] text-slate-400"><span>Central Gravity</span><span>{opts.centralGravity.toFixed(2)}</span></div>
-              <input type="range" min="0" max="0.40" step="0.01" value={opts.centralGravity} onChange={(e) => setOpts((o) => ({ ...o, centralGravity: Number(e.target.value) }))} className="w-full" />
+              <div className="flex justify-between text-[10px] text-slate-400"><span>Central Gravity</span><span>{prefs.centralGravity.toFixed(2)}</span></div>
+              <input type="range" min="0" max="0.40" step="0.01" value={prefs.centralGravity} onChange={(e) => updatePrefs({ centralGravity: Number(e.target.value) }, { debounceMs: 150 })} className="w-full" />
             </label>
+          </div>
+
+          <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+            <span
+              data-graph-autosave="true"
+              className={`inline-flex items-center gap-1.5 text-[10px] font-mono ${
+                prefsSaveState === 'saving' ? 'text-amber-300' : 'text-emerald-300'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${prefsSaveState === 'saving' ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'}`} />
+              <span>{prefsSaveState === 'saving' ? 'Saving…' : 'Auto-saved'}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleResetGraphDefaults}
+              className="btn !py-1 !px-2 !text-[10px] cursor-pointer"
+            >
+              Reset Defaults
+            </button>
           </div>
         </div>
       )}
@@ -1675,7 +1680,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
         <div className="flex items-center gap-1 pointer-events-auto">
           <button type="button" onClick={() => fgRef.current?.zoom((fgRef.current.zoom() || 1) * 1.25, 220)} className="btn !px-2 !py-1 cursor-pointer">+</button>
           <button type="button" onClick={() => fgRef.current?.zoom((fgRef.current.zoom() || 1) * 0.8, 220)} className="btn !px-2 !py-1 cursor-pointer">−</button>
-          <button type="button" onClick={() => fgRef.current?.zoomToFit(400, viewPrefs.clockMode ? 108 : 48)} className="btn !px-2 !py-1 cursor-pointer">⛶ Fit View</button>
+          <button type="button" onClick={() => fgRef.current?.zoomToFit(400, prefs.clockMode ? 108 : 48)} className="btn !px-2 !py-1 cursor-pointer">⛶ Fit View</button>
           <button type="button" onClick={() => fgRef.current?.d3ReheatSimulation()} className="btn !px-2 !py-1 cursor-pointer">Reheat</button>
         </div>
       </div>

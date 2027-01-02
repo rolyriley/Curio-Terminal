@@ -634,3 +634,185 @@ export function drawAnalogClockOverlay(
 
   ctx.restore();
 }
+
+export const GRAPH_PREFS_STORAGE_KEY = 'curio_graph_prefs_v1';
+export const GRAPH_COLOR_MODES = Object.freeze(['subject', 'sm2', 'recency']);
+
+export const DEFAULT_GRAPH_PREFS = Object.freeze({
+  showSectors: true,
+  showTags: true,
+  showGhosts: true,
+  showModels: true,
+  showOrphans: true,
+  showArrows: false,
+  showLabels: true,
+  colorMode: 'sm2',
+  repel: 380,
+  distance: 125,
+  centralGravity: 0,
+  circleMode: false,
+  compactDots: true,
+  clockMode: false,
+  orbitEnabled: false,
+  orbitSpeed: 0.00015,
+  breathingGlow: null,
+  rightClickRepel: false,
+  preCircleSnapshot: null,
+  updatedAt: 0,
+});
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeSnapshot(rawSnap) {
+  if (!isPlainObject(rawSnap)) return null;
+  const normalized = snapshotForces({
+    repel: rawSnap.repel ?? rawSnap.repulsion,
+    distance: rawSnap.distance ?? rawSnap.linkDistance,
+    centralGravity: rawSnap.centralGravity,
+  });
+  return normalized;
+}
+
+/**
+ * Normalizes any partial, legacy, or cloud graph preferences object into a
+ * complete, clamped, JSON-safe object matching DEFAULT_GRAPH_PREFS.
+ */
+export function normalizeGraphPrefs(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const boolOrDefault = (key, fallback) => (typeof src[key] === 'boolean' ? src[key] : fallback);
+  const rawRepel = src.repel ?? src.repulsion;
+  const rawDistance = src.distance ?? src.linkDistance;
+  const rawGravity = src.centralGravity;
+  const rawOrbitSpeed = src.orbitSpeed;
+  const rawUpdatedAt = Number(src.updatedAt);
+
+  const repelNum = Number(rawRepel);
+  const distanceNum = Number(rawDistance);
+  const gravityNum = Number(rawGravity);
+  const speedNum = Number(rawOrbitSpeed);
+
+  const orbitEnabled = typeof src.orbitEnabled === 'boolean'
+    ? src.orbitEnabled
+    : (typeof src.gentleOrbit === 'boolean' ? src.gentleOrbit : DEFAULT_GRAPH_PREFS.orbitEnabled);
+
+  return {
+    showSectors: boolOrDefault('showSectors', DEFAULT_GRAPH_PREFS.showSectors),
+    showTags: boolOrDefault('showTags', DEFAULT_GRAPH_PREFS.showTags),
+    showGhosts: boolOrDefault('showGhosts', DEFAULT_GRAPH_PREFS.showGhosts),
+    showModels: boolOrDefault('showModels', DEFAULT_GRAPH_PREFS.showModels),
+    showOrphans: boolOrDefault('showOrphans', DEFAULT_GRAPH_PREFS.showOrphans),
+    showArrows: boolOrDefault('showArrows', DEFAULT_GRAPH_PREFS.showArrows),
+    showLabels: boolOrDefault('showLabels', DEFAULT_GRAPH_PREFS.showLabels),
+    colorMode: GRAPH_COLOR_MODES.includes(src.colorMode) ? src.colorMode : DEFAULT_GRAPH_PREFS.colorMode,
+    repel: Number.isFinite(repelNum) ? clamp(repelNum, 80, 900) : DEFAULT_GRAPH_PREFS.repel,
+    distance: Number.isFinite(distanceNum) ? clamp(distanceNum, 30, 260) : DEFAULT_GRAPH_PREFS.distance,
+    centralGravity: Number.isFinite(gravityNum) ? clamp(gravityNum, 0, 0.40) : DEFAULT_GRAPH_PREFS.centralGravity,
+    circleMode: boolOrDefault('circleMode', DEFAULT_GRAPH_PREFS.circleMode),
+    compactDots: boolOrDefault('compactDots', DEFAULT_GRAPH_PREFS.compactDots),
+    clockMode: boolOrDefault('clockMode', DEFAULT_GRAPH_PREFS.clockMode),
+    orbitEnabled,
+    orbitSpeed: Number.isFinite(speedNum) ? clamp(speedNum, 0, 0.001) : DEFAULT_GRAPH_PREFS.orbitSpeed,
+    breathingGlow: typeof src.breathingGlow === 'boolean' ? src.breathingGlow : null,
+    rightClickRepel: boolOrDefault('rightClickRepel', DEFAULT_GRAPH_PREFS.rightClickRepel),
+    preCircleSnapshot: normalizeSnapshot(src.preCircleSnapshot ?? src.savedForces),
+    updatedAt: Number.isFinite(rawUpdatedAt) && rawUpdatedAt >= 0 ? Math.floor(rawUpdatedAt) : 0,
+  };
+}
+
+export function toFirestoreGraphPrefs(prefs) {
+  return normalizeGraphPrefs(prefs);
+}
+
+/**
+ * Loads unified Knowledge Graph prefs synchronously from `curio_graph_prefs_v1`.
+ * Performs a safe one-time read from legacy `curio_graph_circle_mode` and
+ * `curio_graph_view_prefs_v1` only when the unified key is absent.
+ */
+export function loadGraphPrefs(storage) {
+  const store = getSafeStorage(storage);
+  if (!store || typeof store.getItem !== 'function') return { ...DEFAULT_GRAPH_PREFS };
+
+  try {
+    const raw = store.getItem(GRAPH_PREFS_STORAGE_KEY);
+    if (raw !== null && raw !== undefined) {
+      const parsed = JSON.parse(raw);
+      if (!isPlainObject(parsed)) return { ...DEFAULT_GRAPH_PREFS };
+      return normalizeGraphPrefs(parsed);
+    }
+  } catch {
+    return { ...DEFAULT_GRAPH_PREFS };
+  }
+
+  // One-time fallback migration from legacy keys (keeps updatedAt: 0 so newer cloud prefs win)
+  const legacyCircle = loadCircleMode(store);
+  const legacyView = loadGraphViewPrefs(store);
+  if (!legacyCircle) {
+    return normalizeGraphPrefs({
+      ...DEFAULT_GRAPH_PREFS,
+      ...legacyView,
+      updatedAt: 0,
+    });
+  }
+  return normalizeGraphPrefs({
+    ...DEFAULT_GRAPH_PREFS,
+    ...legacyView,
+    ...CIRCLE_PRESET_FORCES,
+    circleMode: true,
+    compactDots: true,
+    preCircleSnapshot: snapshotForces(DEFAULT_GRAPH_PREFS),
+    updatedAt: 0,
+  });
+}
+
+export function saveGraphPrefs(prefs, storage) {
+  const store = getSafeStorage(storage);
+  if (!store || typeof store.setItem !== 'function') return false;
+  try {
+    store.setItem(GRAPH_PREFS_STORAGE_KEY, JSON.stringify(toFirestoreGraphPrefs(prefs)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function shouldApplyCloudGraphPrefs(localPrefs, cloudPrefs) {
+  if (!isPlainObject(cloudPrefs)) return false;
+  const cloudTs = Number(cloudPrefs.updatedAt);
+  const localTs = Number(localPrefs?.updatedAt || 0);
+  return Number.isFinite(cloudTs) && cloudTs > (Number.isFinite(localTs) ? localTs : 0);
+}
+
+/**
+ * Explicit Circle Mode toggle transition (ONLY invoked by user click handler,
+ * never inside mount-time effects). Snapshots & restores custom slider values.
+ */
+export function toggleCircleModePrefs(currentPrefs, nowMs = Date.now()) {
+  const cur = normalizeGraphPrefs(currentPrefs);
+  const ts = Number.isFinite(Number(nowMs)) && Number(nowMs) >= 0 ? Math.floor(Number(nowMs)) : Date.now();
+  if (!cur.circleMode) {
+    return normalizeGraphPrefs({
+      ...cur,
+      ...CIRCLE_PRESET_FORCES,
+      circleMode: true,
+      compactDots: true,
+      preCircleSnapshot: snapshotForces(cur),
+      updatedAt: ts,
+    });
+  }
+  const restore = cur.preCircleSnapshot
+    ? snapshotForces(cur.preCircleSnapshot)
+    : {
+      repel: DEFAULT_GRAPH_PREFS.repel,
+      distance: DEFAULT_GRAPH_PREFS.distance,
+      centralGravity: DEFAULT_GRAPH_PREFS.centralGravity,
+    };
+  return normalizeGraphPrefs({
+    ...cur,
+    ...restore,
+    circleMode: false,
+    preCircleSnapshot: null,
+    updatedAt: ts,
+  });
+}
