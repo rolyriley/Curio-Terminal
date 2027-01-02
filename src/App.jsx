@@ -39,6 +39,7 @@ import { diffActions } from './store/diffStore.js';
 import { inventoryActions } from './store/inventoryStore.js';
 import { focusActions } from './store/focusStore.js';
 import { slashMacroActions } from './store/slashMacroStore.js';
+import { objectivesActions } from './store/objectivesStore.js';
 import { hertaActions } from './store/hertaStore.js';
 import { updateSettings } from './services/settings.js';
 
@@ -61,6 +62,7 @@ export default function App() {
     inventoryActions.boot();
     focusActions.boot();
     slashMacroActions.boot();
+    objectivesActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();

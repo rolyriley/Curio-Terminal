@@ -220,7 +220,28 @@ export function ForgeView({ savedModels = [] }) {
         </div>
 
         <div>
-          <label className="hud-label !text-cyan-300 block mb-1">{tpl.specLabel} *</label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label className="hud-label !text-cyan-300">{tpl.specLabel} *</label>
+            <button
+              type="button"
+              onClick={() => {
+                const el = specRef.current;
+                if (!el) return;
+                const s = el.selectionStart ?? examSpec.length;
+                const en = el.selectionEnd ?? examSpec.length;
+                const sel = examSpec.slice(s, en) || 'keyword';
+                const next = `${examSpec.slice(0, s)}{{${sel}}}${examSpec.slice(en)}`;
+                setExamSpec(next);
+                requestAnimationFrame(() => {
+                  el.focus();
+                  el.setSelectionRange(s + 2, s + 2 + sel.length);
+                });
+              }}
+              className="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/15 border border-violet-400/40 text-violet-200 hover:bg-violet-500/25 cursor-pointer"
+            >
+              + {'{{Cloze}}'}
+            </button>
+          </div>
           <textarea ref={specRef} data-field="spec" required rows={3} value={examSpec} onFocus={(e) => { activeInputRef.current = e.target; }} onChange={(e) => setExamSpec(e.target.value)} placeholder={tpl.specPlaceholder} className="input-hud font-mono" />
         </div>
 

@@ -12,7 +12,7 @@ import { RichMathText } from '../common/RichMathText.js';
 const DEFAULT_OPTS = {
   showSectors: true, showTags: true, showGhosts: true, showModels: true,
   showOrphans: true, showArrows: false, showLabels: true,
-  repel: 380, distance: 125,
+  repel: 380, distance: 125, colorMode: 'sm2',
 };
 
 const getRadius = (n) => {
@@ -290,8 +290,17 @@ export function KnowledgeGraphView({ onOpenModel }) {
     });
   };
 
+  const lastClickRef = useRef({ id: null, ts: 0 });
   const handleNodeClick = useCallback((node, event) => {
     if (!node) return;
+    const now = Date.now();
+    const isDouble = lastClickRef.current.id === node.id && (now - lastClickRef.current.ts) < 320;
+    lastClickRef.current = { id: node.id, ts: now };
+    if (isDouble && !wireMode && !selectMode && !cascadeMode) {
+      vaultActions.openLocalGraph(node.id);
+      vaultActions.toast(`Focus Bubble locked on "${node.label}" (${vaultStore.getState().graphLocalDepth}-hop).`, 'info');
+      return;
+    }
     if (cascadeMode && node.type === 'curio') {
       setCascadeRootId((cur) => (cur === node.id ? null : node.id));
       return;
@@ -336,7 +345,10 @@ export function KnowledgeGraphView({ onOpenModel }) {
     [selectedIds, curios],
   );
 
-  const localRoot = localRootId ? curios.find((c) => c.id === localRootId) : null;
+  const localRootNode = localRootId ? graphData.nodes.find((n) => n.id === localRootId) : null;
+  const localRoot = localRootId
+    ? (curios.find((c) => c.id === localRootId) || (localRootNode ? { title: localRootNode.label } : { title: localRootId }))
+    : null;
   const cascadeRoot = cascadeRootId ? [...curios, ...tempCurios].find((c) => c.id === cascadeRootId) : null;
 
   return (
@@ -423,6 +435,16 @@ export function KnowledgeGraphView({ onOpenModel }) {
           <button type="button" onClick={() => setShowSettings((v) => !v)} className={`btn !py-1.5 cursor-pointer ${showSettings ? 'chip-active' : ''}`}>
             ⚙ Forces
           </button>
+          <select
+            aria-label="Graph node color mode"
+            value={opts.colorMode || 'sm2'}
+            onChange={(e) => setOpts((o) => ({ ...o, colorMode: e.target.value }))}
+            className="input-hud !w-auto !py-1 !px-2 !text-[10px] font-mono !rounded-lg backdrop-blur-md"
+          >
+            <option value="subject">By Subject</option>
+            <option value="sm2">By SM-2 Health</option>
+            <option value="recency">By Review Recency</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
@@ -441,10 +463,10 @@ export function KnowledgeGraphView({ onOpenModel }) {
             </div>
           )}
           {localRoot && (
-            <div className="px-2.5 py-1 rounded-lg bg-violet-500/20 border border-violet-400/50 text-[11px] font-mono text-violet-100 flex items-center gap-2">
-              <span className="truncate max-w-32">Local: {localRoot.title}</span>
-              <button type="button" onClick={() => vaultActions.cycleLocalGraphDepth()} className="underline cursor-pointer">Depth: {localDepth}</button>
-              <button type="button" onClick={() => vaultActions.exitLocalGraph()} className="hover:text-white cursor-pointer">Exit</button>
+            <div className="px-2.5 py-1 rounded-lg bg-violet-500/25 border border-violet-400/60 text-[11px] font-mono text-violet-100 flex items-center gap-2">
+              <span className="truncate max-w-32">Focus: {localRoot.title}</span>
+              <button type="button" onClick={() => vaultActions.cycleLocalGraphDepth()} className="px-1.5 py-0.2 rounded bg-void/70 border border-violet-400/40 cursor-pointer">{localDepth}-Hop</button>
+              <button type="button" onClick={() => vaultActions.exitLocalGraph()} className="text-cyan-300 hover:text-white cursor-pointer">Reset Focus</button>
             </div>
           )}
         </div>

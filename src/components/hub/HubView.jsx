@@ -4,6 +4,7 @@ import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { COLOR_KEYS, QUICK_SECTOR_PRESETS, getSectorStyle } from '../../lib/constants.js';
 import { buildBackup, detectBackupFormat } from '../../lib/schema.js';
 import { DecayForecastChart } from '../common/DecayForecastChart.jsx';
+import { DailyObjectivesStrip } from './DailyObjectivesStrip.jsx';
 
 export function HubView() {
   const sectors = useStore(vaultStore, (s) => s.sectors);
@@ -90,6 +91,9 @@ export function HubView() {
 
   return (
     <div className="h-full overflow-y-auto p-4 max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4 content-start">
+      <div className="lg:col-span-2">
+        <DailyObjectivesStrip />
+      </div>
       <div className="lg:col-span-2">
         <DecayForecastChart />
       </div>
