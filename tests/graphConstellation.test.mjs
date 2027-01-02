@@ -322,7 +322,7 @@ test('KnowledgeGraphView exposes Circle toggle, Forces controls, persistence, an
   assert.ok(view.includes('Toggle Obsidian-style circular cluster physics'), 'Missing exact tooltip');
   assert.ok(view.includes('Central Gravity'), 'Missing Central Gravity slider label');
   assert.ok(view.includes('Compact Constellation Dots'), 'Missing Compact Constellation Dots toggle');
-  assert.ok(view.includes('Gentle Orbit'), 'Missing Gentle Orbit toggle');
+  assert.ok(view.includes('Graph Orbit'), 'Missing Graph Orbit toggle');
   assert.ok(view.includes("fg.d3Force('radialGravity'"), 'Missing radialGravity force registration');
   assert.ok(view.includes("fg.d3Force('collide'"), 'Missing collide force registration');
 });

@@ -3,6 +3,7 @@ import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { COLOR_KEYS, RARITIES, TEMPLATES } from '../../lib/constants.js';
 import { EQUATION_PRESETS, normalizeEquationConfig } from '../../lib/safeMathParser.js';
+import { normalizeStringList, normalizeTier } from '../../lib/synapseModel.js';
 import { SymbolBar } from '../common/SymbolBar.jsx';
 import { EquationSandbox } from '../common/EquationSandbox.jsx';
 
@@ -20,6 +21,10 @@ export function ForgeView({ savedModels = [] }) {
   const [examSpec, setExamSpec] = useState('');
   const [negativeTrap, setNegativeTrap] = useState('');
   const [tagsText, setTagsText] = useState('');
+  const [tier, setTier] = useState(2);
+  const [keywordsText, setKeywordsText] = useState('');
+  const [trapsText, setTrapsText] = useState('');
+  const [markSchemeOpen, setMarkSchemeOpen] = useState(false);
   const [drillable, setDrillable] = useState(true);
   const [linkedIds, setLinkedIds] = useState([]);
   const [modelRef, setModelRef] = useState(null);
@@ -45,6 +50,13 @@ export function ForgeView({ savedModels = [] }) {
         setExamSpec(c.examSpec || '');
         setNegativeTrap(c.negativeTrap || '');
         setTagsText((c.tags || []).join(', '));
+        const normTier = normalizeTier(c.tier);
+        const kws = Array.isArray(c.mandatoryKeywords) ? c.mandatoryKeywords : [];
+        const trps = Array.isArray(c.examinerTraps) ? c.examinerTraps : [];
+        setTier(normTier);
+        setKeywordsText(kws.join('\n'));
+        setTrapsText(trps.join('\n'));
+        setMarkSchemeOpen(normTier !== 2 || kws.length > 0 || trps.length > 0);
         setDrillable(c.drillable !== false);
         setLinkedIds([...(c.linkedIds || [])]);
         setModelRef(c.modelRef || null);
@@ -63,6 +75,10 @@ export function ForgeView({ savedModels = [] }) {
     setExamSpec('');
     setNegativeTrap('');
     setTagsText('');
+    setTier(2);
+    setKeywordsText('');
+    setTrapsText('');
+    setMarkSchemeOpen(false);
     setLinkedIds([]);
     setModelRef(null);
     setEqConfig(null);
@@ -125,11 +141,14 @@ export function ForgeView({ savedModels = [] }) {
     e.preventDefault();
     if (!title.trim() || !lore.trim() || !examSpec.trim()) return;
     const tags = tagsText.split(',').map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean);
+    const mandatoryKeywords = normalizeStringList(keywordsText);
+    const examinerTraps = normalizeStringList(trapsText, { splitOnComma: false });
     const equationConfig = eqConfig?.expression?.trim() ? normalizeEquationConfig(eqConfig) : null;
     if (editingId) {
       vaultActions.updateCurio(editingId, {
         title: title.trim(), sectorId, template, rarity, lore: lore.trim(),
         examSpec: examSpec.trim(), negativeTrap: negativeTrap.trim(), tags, drillable, linkedIds, modelRef, equationConfig,
+        tier: normalizeTier(tier), mandatoryKeywords, examinerTraps,
       });
       vaultActions.toast(`Updated "${title.trim()}".`, 'success');
       vaultActions.cancelForgeEdit();
@@ -138,8 +157,11 @@ export function ForgeView({ savedModels = [] }) {
     }
     vaultActions.forgeCurio({
       title, sectorId, template, rarity, lore, examSpec, negativeTrap, tags, drillable, linkedIds, modelRef, equationConfig,
+      tier: normalizeTier(tier), mandatoryKeywords, examinerTraps,
     });
-    setTitle(''); setLore(''); setExamSpec(''); setNegativeTrap(''); setTagsText(''); setLinkedIds([]); setModelRef(null); setEqConfig(null); setEqOpen(false);
+    setTitle(''); setLore(''); setExamSpec(''); setNegativeTrap(''); setTagsText('');
+    setTier(2); setKeywordsText(''); setTrapsText(''); setMarkSchemeOpen(false);
+    setLinkedIds([]); setModelRef(null); setEqConfig(null); setEqOpen(false);
   };
 
   const others = curios.filter((c) => c.id !== editingId);
@@ -248,6 +270,66 @@ export function ForgeView({ savedModels = [] }) {
         <div>
           <label className="hud-label !text-rose-300 block mb-1">{tpl.trapLabel}</label>
           <textarea data-field="trap" rows={2} value={negativeTrap} onFocus={(e) => { activeInputRef.current = e.target; }} onChange={(e) => setNegativeTrap(e.target.value)} placeholder={tpl.trapPlaceholder} className="input-hud" />
+        </div>
+
+        {/* Collapsible Exam Mark-Scheme Details (Tier, Keywords & Traps) */}
+        <div className="rounded-xl bg-void/60 border border-slate-800 p-3 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setMarkSchemeOpen((v) => !v)}
+            className="w-full text-left text-xs font-mono text-emerald-300 hover:text-emerald-200 cursor-pointer flex items-center justify-between gap-2"
+          >
+            <span className="flex items-center gap-1.5">
+              <span>{markSchemeOpen ? '▾' : '▸'}</span>
+              <span>Exam Mark-Scheme Details (Tier, Keywords &amp; Traps)</span>
+            </span>
+            {(tier !== 2 || keywordsText.trim() || trapsText.trim()) && (
+              <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px]">
+                T{tier}
+                {keywordsText.trim() ? ' • kw' : ''}
+                {trapsText.trim() ? ' • traps' : ''}
+              </span>
+            )}
+          </button>
+
+          {markSchemeOpen && (
+            <div className="space-y-2.5 pt-1 animate-in">
+              <div>
+                <label className="hud-label block mb-1">Concept Tier (Graph Hierarchy)</label>
+                <select
+                  value={tier}
+                  onChange={(e) => setTier(normalizeTier(e.target.value))}
+                  className="input-hud !py-1.5 text-xs font-mono"
+                >
+                  <option value={1}>1 — Chapter Anchor (largest node)</option>
+                  <option value={2}>2 — Core Subtopic (default)</option>
+                  <option value={3}>3 — Granular Mechanism (compact node)</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="hud-label !text-emerald-300 block mb-1">Mandatory Examiner Keywords</label>
+                  <textarea
+                    rows={3}
+                    value={keywordsText}
+                    onChange={(e) => setKeywordsText(e.target.value)}
+                    placeholder="One keyword per line or comma-separated (e.g. complementary base pairing, rate of collision)"
+                    className="input-hud text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="hud-label !text-rose-300 block mb-1">Examiner Traps to Avoid</label>
+                  <textarea
+                    rows={3}
+                    value={trapsText}
+                    onChange={(e) => setTrapsText(e.target.value)}
+                    placeholder="One trap per line (e.g. confusing osmosis with diffusion across a partially permeable membrane)"
+                    className="input-hud text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Optional Interactive Equation Sandbox */}

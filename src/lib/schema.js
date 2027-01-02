@@ -13,6 +13,14 @@
 import { COLOR_STYLES, TEMPLATES, RARITIES } from './constants.js';
 import { stripBase64ImagesForStorage } from './imageAttach.js';
 import { normalizeEquationConfig } from './safeMathParser.js';
+import {
+  normalizeTier,
+  normalizeStringList,
+  importAndDedupeSynapses,
+  normalizePathway,
+  toFirestoreSynapse,
+  toFirestorePathway,
+} from './synapseModel.js';
 
 export const SCHEMA_VERSION = 3;
 export const BACKUP_SCHEMA_ID = 'curio-terminal';
@@ -21,7 +29,10 @@ const LEGACY_CURIO_KEYS = [
   'title', 'sectorId', 'template', 'rarity', 'status', 'drillable', 'streak', 'pinned',
   'lore', 'examSpec', 'negativeTrap', 'tags', 'linkedIds', 'createdAt',
 ];
-const EXT_CURIO_KEYS = ['modelRef', 'updatedAt', 'origin', 'schemaVersion', 'nextReviewAt', 'intervalDays', 'easeFactor', 'equationConfig'];
+const EXT_CURIO_KEYS = [
+  'modelRef', 'updatedAt', 'origin', 'schemaVersion', 'nextReviewAt', 'intervalDays', 'easeFactor',
+  'equationConfig', 'tier', 'mandatoryKeywords', 'examinerTraps',
+];
 const KNOWN_CURIO_KEYS = new Set(['id', ...LEGACY_CURIO_KEYS, ...EXT_CURIO_KEYS]);
 const MODEL_FORMATS = ['stl', 'glb', 'gltf'];
 
@@ -121,6 +132,10 @@ export function normalizeCurio(raw, { strictId = false } = {}) {
     easeFactor: Number.isFinite(rawEase) && rawEase >= 1.3 ? Math.round(rawEase * 100) / 100 : 2.5,
     // ---- Interactive Equation Sandbox extension (optional) ----
     equationConfig: normalizeEquationConfig(c.equationConfig),
+    // ---- Bio-Network Synapse extensions (all optional, default-safe) ----
+    tier: normalizeTier(c.tier),
+    mandatoryKeywords: normalizeStringList(c.mandatoryKeywords),
+    examinerTraps: normalizeStringList(c.examinerTraps, { splitOnComma: false }),
   };
 }
 
@@ -151,6 +166,12 @@ export function toFirestoreCurio(c) {
   if (c.origin === 'herta') body.origin = 'herta';
   const eq = normalizeEquationConfig(c.equationConfig);
   if (eq) body.equationConfig = eq;
+  const tier = normalizeTier(c.tier);
+  if (tier === 1 || tier === 3) body.tier = tier;
+  const kw = normalizeStringList(c.mandatoryKeywords).map(stripBase64ImagesForStorage);
+  if (kw.length > 0) body.mandatoryKeywords = kw;
+  const traps = normalizeStringList(c.examinerTraps, { splitOnComma: false }).map(stripBase64ImagesForStorage);
+  if (traps.length > 0) body.examinerTraps = traps;
   const nextReviewAt = Number(c.nextReviewAt);
   const intervalDays = Number(c.intervalDays);
   const easeFactor = Number(c.easeFactor);
@@ -232,6 +253,12 @@ export function detectBackupFormat(parsed) {
 export function normalizeBackup(parsed) {
   const { format, version, root } = detectBackupFormat(parsed);
   const arr = (v) => (Array.isArray(v) ? v : []);
+  const rawSynapses = Array.isArray(root.synapses)
+    ? root.synapses
+    : Array.isArray(root.edges)
+      ? root.edges
+      : null;
+  const rawPathways = Array.isArray(root.pathways) ? root.pathways : null;
   return {
     format,
     version,
@@ -240,21 +267,30 @@ export function normalizeBackup(parsed) {
     queue: arr(root.queue).map((q) => normalizeQueueItem(q, { strictId: true })),
     countdowns: arr(root.countdowns).map((cd) => normalizeCountdown(cd, { strictId: true })),
     profile: root.profile ? normalizeProfile(root.profile) : null,
+    synapses: rawSynapses ? importAndDedupeSynapses([], rawSynapses, { strictId: true }).merged : null,
+    pathways: rawPathways ? rawPathways.map((p) => normalizePathway(p, { strictId: true })).filter(Boolean) : null,
   };
 }
 
 /** v3 export. `data` stays where legacy expects it, so legacy can import it too. */
 export function buildBackup(state) {
+  const data = {
+    sectors: state.sectors.map((s) => ({ id: s.id, ...toFirestoreSector(s) })),
+    curios: state.curios.map((c) => ({ id: c.id, ...toFirestoreCurio(c) })),
+    queue: state.queue.map((q) => ({ id: q.id, ...toFirestoreQueueItem(q) })),
+    countdowns: state.countdowns.map((cd) => ({ id: cd.id, ...toFirestoreCountdown(cd) })),
+    profile: normalizeProfile(state.profile),
+  };
+  if (Array.isArray(state.synapses) && state.synapses.length > 0) {
+    data.synapses = state.synapses.map((syn) => ({ id: syn.id, ...toFirestoreSynapse(syn) }));
+  }
+  if (Array.isArray(state.pathways) && state.pathways.length > 0) {
+    data.pathways = state.pathways.map((pw) => ({ id: pw.id, ...toFirestorePathway(pw) }));
+  }
   return {
     version: SCHEMA_VERSION,
     schema: BACKUP_SCHEMA_ID,
     exportedAt: new Date().toISOString(),
-    data: {
-      sectors: state.sectors.map((s) => ({ id: s.id, ...toFirestoreSector(s) })),
-      curios: state.curios.map((c) => ({ id: c.id, ...toFirestoreCurio(c) })),
-      queue: state.queue.map((q) => ({ id: q.id, ...toFirestoreQueueItem(q) })),
-      countdowns: state.countdowns.map((cd) => ({ id: cd.id, ...toFirestoreCountdown(cd) })),
-      profile: normalizeProfile(state.profile),
-    },
+    data,
   };
 }

@@ -5,6 +5,15 @@
  */
 
 export const CIRCLE_MODE_STORAGE_KEY = 'curio_graph_circle_mode';
+export const GRAPH_VIEW_PREFS_KEY = 'curio_graph_view_prefs_v1';
+
+export const DEFAULT_GRAPH_VIEW_PREFS = Object.freeze({
+  clockMode: false,
+  orbitEnabled: false,
+  orbitSpeed: 0.00015,
+  breathingGlow: null, // null => ON in Dark/Amber, OFF in Daylight
+  rightClickRepel: false,
+});
 
 export const DEFAULT_GRAPH_OPTS = {
   showSectors: true,
@@ -67,6 +76,45 @@ export function saveCircleMode(enabled, storage) {
   }
 }
 
+export function loadGraphViewPrefs(storage) {
+  const store = getSafeStorage(storage);
+  if (!store || typeof store.getItem !== 'function') return { ...DEFAULT_GRAPH_VIEW_PREFS };
+  try {
+    const raw = store.getItem(GRAPH_VIEW_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_GRAPH_VIEW_PREFS };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_GRAPH_VIEW_PREFS };
+    const rawSpeed = Number(parsed.orbitSpeed);
+    return {
+      clockMode: Boolean(parsed.clockMode),
+      orbitEnabled: Boolean(parsed.orbitEnabled),
+      orbitSpeed: Number.isFinite(rawSpeed) ? clamp(rawSpeed, 0, 0.001) : DEFAULT_GRAPH_VIEW_PREFS.orbitSpeed,
+      breathingGlow: typeof parsed.breathingGlow === 'boolean' ? parsed.breathingGlow : null,
+      rightClickRepel: Boolean(parsed.rightClickRepel),
+    };
+  } catch {
+    return { ...DEFAULT_GRAPH_VIEW_PREFS };
+  }
+}
+
+export function saveGraphViewPrefs(prefs, storage) {
+  const store = getSafeStorage(storage);
+  if (!store || typeof store.setItem !== 'function') return false;
+  try {
+    const safePrefs = {
+      clockMode: Boolean(prefs?.clockMode),
+      orbitEnabled: Boolean(prefs?.orbitEnabled),
+      orbitSpeed: Number.isFinite(Number(prefs?.orbitSpeed)) ? clamp(Number(prefs.orbitSpeed), 0, 0.001) : DEFAULT_GRAPH_VIEW_PREFS.orbitSpeed,
+      breathingGlow: typeof prefs?.breathingGlow === 'boolean' ? prefs.breathingGlow : null,
+      rightClickRepel: Boolean(prefs?.rightClickRepel),
+    };
+    store.setItem(GRAPH_VIEW_PREFS_KEY, JSON.stringify(safePrefs));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function snapshotForces(opts = {}) {
   const rawRepel = Number(opts.repel);
   const rawDistance = Number(opts.distance);
@@ -104,18 +152,21 @@ export function disableCirclePreset(currentOpts = DEFAULT_GRAPH_OPTS, savedForce
 
 export function getGraphNodeRadius(node, { compactDots = false } = {}) {
   const deg = Math.max(0, Number(node?.degree) || 0);
+  const tier = Number(node?.tier);
   if (compactDots) {
     if (node?.type === 'sector') return 7.5 + Math.min(Math.sqrt(deg) * 2.6, 8.5);
     if (node?.type === 'model') return 6;
     if (node?.type === 'tag') return 3.5;
     if (node?.type === 'ghost') return 3.5;
-    return 4.0 + Math.min(Math.sqrt(deg) * 1.9, 6.5);
+    const tierAdj = tier === 1 ? 2.2 : tier === 3 ? -1.0 : 0;
+    return Math.max(3.2, 4.0 + Math.min(Math.sqrt(deg) * 1.9, 6.5) + tierAdj);
   }
   if (node?.type === 'sector') return 11 + Math.min(deg * 1.0, 9);
   if (node?.type === 'model') return 9;
   if (node?.type === 'tag') return 5.5;
   if (node?.type === 'ghost') return 6;
-  return 7 + Math.min(deg * 1.0, 8);
+  const tierAdj = tier === 1 ? 1.5 : tier === 3 ? -0.8 : 0;
+  return Math.max(5.5, 7 + Math.min(deg * 1.0, 8) + tierAdj);
 }
 
 /**
@@ -346,4 +397,240 @@ export function applyGentleOrbitStep(
     n.x = cx + dx * cos - dy * sin;
     n.y = cy + dx * sin + dy * cos;
   }
+}
+
+/**
+ * Computes world-space bounding box, centroid, span, and analog clock diameter
+ * sized cleanly over the visible graph (`Math.max(180, span * 1.12 + 28)`).
+ */
+export function computeGraphBounds(nodes = []) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let count = 0;
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i];
+    if (!n || !Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+    if (n.x < minX) minX = n.x;
+    if (n.x > maxX) maxX = n.x;
+    if (n.y < minY) minY = n.y;
+    if (n.y > maxY) maxY = n.y;
+    count += 1;
+  }
+
+  if (count === 0) {
+    return { cx: 0, cy: 0, minX: 0, maxX: 0, minY: 0, maxY: 0, span: 0, clockDiameter: 180 };
+  }
+
+  const width = maxX - minX;
+  const height = maxY - minY;
+  const span = Math.max(width, height);
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  return {
+    cx,
+    cy,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    span,
+    clockDiameter: Math.max(180, span * 1.12 + 28),
+  };
+}
+
+/**
+ * Pushes nearby unpinned nodes smoothly outward from a world-space cursor point
+ * using quadratic distance falloff inside `radius` (default 360px).
+ */
+export function applyRightClickRepelStep(
+  nodes = [],
+  {
+    worldX = 0,
+    worldY = 0,
+    radius = 360,
+    strength = 18,
+    dtScale = 1,
+  } = {},
+) {
+  if (!Array.isArray(nodes) || nodes.length === 0 || radius <= 0 || strength <= 0) return;
+  const scale = clamp(Number.isFinite(dtScale) ? dtScale : 1, 0.2, 3);
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i];
+    if (!n || n.fx != null || n.fy != null) continue;
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+
+    let dx = n.x - worldX;
+    let dy = n.y - worldY;
+    let dist = Math.hypot(dx, dy);
+    if (dist >= radius) continue;
+
+    if (dist < 1e-4) {
+      const a = i * 2.39996;
+      dx = Math.cos(a);
+      dy = Math.sin(a);
+      dist = 1;
+    } else {
+      dx /= dist;
+      dy /= dist;
+    }
+
+    const t = 1 - Math.min(1, dist / radius);
+    const push = strength * t * t * scale;
+    n.x += dx * push;
+    n.y += dy * push;
+    n.vx = (Number.isFinite(n.vx) ? n.vx : 0) + dx * push * 0.25;
+    n.vy = (Number.isFinite(n.vy) ? n.vy : 0) + dy * push * 0.25;
+  }
+}
+
+const ROMAN_NUMERALS = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+
+/**
+ * Draws a live analog Roman-numeral clock (`I`–`XII`) with hour, minute, and
+ * millisecond-smooth second hands centered over the graph bounding box.
+ * Zero React state churn — called purely from ForceGraph2D's `onRenderFramePost`.
+ */
+export function drawAnalogClockOverlay(
+  ctx,
+  {
+    cx = 0,
+    cy = 0,
+    radius = 120,
+    globalScale = 1,
+    date = new Date(),
+    theme = 'default',
+  } = {},
+) {
+  if (!ctx || !Number.isFinite(radius) || radius <= 0) return;
+
+  const isDaylight = theme === 'daylight';
+  const isAmber = theme === 'amber';
+  const palette = isDaylight
+    ? {
+      face: 'rgba(255, 255, 255, 0.22)',
+      outerRing: 'rgba(15, 23, 42, 0.72)',
+      innerRing: 'rgba(79, 70, 229, 0.42)',
+      tickMajor: 'rgba(15, 23, 42, 0.85)',
+      tickMinor: 'rgba(51, 65, 85, 0.42)',
+      numeral: '#0f172a',
+      hourHand: '#0f172a',
+      minuteHand: '#334155',
+      secondHand: '#4f46e5',
+      pin: '#4f46e5',
+      pinRing: '#ffffff',
+    }
+    : isAmber
+      ? {
+        face: 'rgba(24, 16, 10, 0.18)',
+        outerRing: 'rgba(251, 191, 36, 0.65)',
+        innerRing: 'rgba(245, 158, 11, 0.35)',
+        tickMajor: 'rgba(253, 230, 138, 0.90)',
+        tickMinor: 'rgba(217, 119, 6, 0.42)',
+        numeral: '#fde68a',
+        hourHand: '#fef3c7',
+        minuteHand: '#fbbf24',
+        secondHand: '#f97316',
+        pin: '#fbbf24',
+        pinRing: '#120d08',
+      }
+      : {
+        face: 'rgba(14, 14, 24, 0.22)',
+        outerRing: 'rgba(34, 211, 238, 0.60)',
+        innerRing: 'rgba(139, 92, 246, 0.42)',
+        tickMajor: 'rgba(226, 232, 240, 0.88)',
+        tickMinor: 'rgba(148, 163, 184, 0.40)',
+        numeral: '#e2e8f0',
+        hourHand: '#f8fafc',
+        minuteHand: '#67e8f9',
+        secondHand: '#eab308',
+        pin: '#22d3ee',
+        pinRing: '#09090f',
+      };
+
+  const s = Math.max(0.35, globalScale || 1);
+  const strokeUnit = Math.max(0.6, 1.4 / s);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Subtle translucent dial backing
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = palette.face;
+  ctx.fill();
+
+  // Double bezel rings
+  ctx.lineWidth = strokeUnit * 1.8;
+  ctx.strokeStyle = palette.outerRing;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.93, 0, Math.PI * 2);
+  ctx.lineWidth = strokeUnit * 0.85;
+  ctx.strokeStyle = palette.innerRing;
+  ctx.stroke();
+
+  // 60 dial ticks
+  for (let i = 0; i < 60; i += 1) {
+    const a = (i * Math.PI) / 30 - Math.PI / 2;
+    const isMajor = i % 5 === 0;
+    const r0 = radius * (isMajor ? 0.85 : 0.89);
+    const r1 = radius * 0.93;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    ctx.strokeStyle = isMajor ? palette.tickMajor : palette.tickMinor;
+    ctx.lineWidth = strokeUnit * (isMajor ? 1.5 : 0.7);
+    ctx.stroke();
+  }
+
+  // Roman numerals I–XII
+  const fontPx = Math.max(8, Math.min(26, radius * 0.115));
+  ctx.font = `700 ${fontPx}px Georgia, "Times New Roman", serif`;
+  ctx.fillStyle = palette.numeral;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const numR = radius * 0.75;
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i * Math.PI) / 6 - Math.PI / 2;
+    ctx.fillText(ROMAN_NUMERALS[i], Math.cos(a) * numR, Math.sin(a) * numR);
+  }
+
+  // Time angles (millisecond-smooth second hand)
+  const ms = date.getMilliseconds();
+  const sec = date.getSeconds() + ms / 1000;
+  const min = date.getMinutes() + sec / 60;
+  const hr = (date.getHours() % 12) + min / 60;
+
+  const drawHand = (angle, length, width, color, tail = 0) => {
+    ctx.save();
+    ctx.rotate(angle - Math.PI / 2);
+    ctx.beginPath();
+    ctx.moveTo(-tail, 0);
+    ctx.lineTo(length, 0);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawHand((hr * Math.PI) / 6, radius * 0.46, strokeUnit * 3.4, palette.hourHand, radius * 0.08);
+  drawHand((min * Math.PI) / 30, radius * 0.66, strokeUnit * 2.3, palette.minuteHand, radius * 0.10);
+  drawHand((sec * Math.PI) / 30, radius * 0.78, strokeUnit * 1.2, palette.secondHand, radius * 0.16);
+
+  // Center jewel pin
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(3, strokeUnit * 3.2), 0, Math.PI * 2);
+  ctx.fillStyle = palette.pin;
+  ctx.fill();
+  ctx.lineWidth = strokeUnit * 1.1;
+  ctx.strokeStyle = palette.pinRing;
+  ctx.stroke();
+
+  ctx.restore();
 }

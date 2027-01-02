@@ -9,6 +9,7 @@ import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
 import { computeSmoothedSchedule } from '../lib/decayForecast.js';
 import { reviewLogActions } from './reviewLogStore.js';
 import { trashActions } from './trashStore.js';
+import { synapseActions } from './synapseStore.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -202,6 +203,9 @@ export const vaultActions = {
       linkedIds,
       modelRef: input.modelRef || null,
       equationConfig: input.equationConfig || null,
+      tier: input.tier,
+      mandatoryKeywords: input.mandatoryKeywords,
+      examinerTraps: input.examinerTraps,
       origin: input.origin === 'herta' ? 'herta' : 'manual',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -253,6 +257,7 @@ export const vaultActions = {
     }));
     CloudSync.deleteCurio(id);
     updatedOthers.forEach((c) => CloudSync.saveCurio(c));
+    synapseActions.removeForCurio(id);
     if (removed) {
       const entry = trashActions.softDelete('curio', removed, removed.title);
       toast(`Moved "${removed.title}" to Trash.`, 'info', {
@@ -292,6 +297,33 @@ export const vaultActions = {
     return updated;
   },
 
+  ensureCurioLink(idA, idB, { silent = false } = {}) {
+    if (!idA || !idB || idA === idB) return false;
+    const a = get().curios.find((x) => x.id === idA);
+    const b = get().curios.find((x) => x.id === idB);
+    if (!a || !b) return false;
+    const alreadyA = a.linkedIds.includes(idB);
+    const alreadyB = b.linkedIds.includes(idA);
+    if (!alreadyA) vaultActions.updateCurio(idA, { linkedIds: [...new Set([...a.linkedIds, idB])] });
+    if (!alreadyB) vaultActions.updateCurio(idB, { linkedIds: [...new Set([...b.linkedIds, idA])] });
+    if (!silent && (!alreadyA || !alreadyB)) {
+      playSFX('forge');
+      awardXP(5, `Linked "${a.title}" ↔ "${b.title}"`);
+    }
+    return true;
+  },
+
+  removeCurioLink(idA, idB, { silent = false } = {}) {
+    if (!idA || !idB || idA === idB) return false;
+    const a = get().curios.find((x) => x.id === idA);
+    const b = get().curios.find((x) => x.id === idB);
+    if (!a || !b) return false;
+    if (a.linkedIds.includes(idB)) vaultActions.updateCurio(idA, { linkedIds: a.linkedIds.filter((x) => x !== idB) });
+    if (b.linkedIds.includes(idA)) vaultActions.updateCurio(idB, { linkedIds: b.linkedIds.filter((x) => x !== idA) });
+    if (!silent) toast(`Unlinked "${a.title}" and "${b.title}".`, 'info');
+    return true;
+  },
+
   toggleCurioWireLink(idA, idB) {
     if (idA === idB) return;
     const a = get().curios.find((x) => x.id === idA);
@@ -299,14 +331,9 @@ export const vaultActions = {
     if (!a || !b) return;
     const unlink = a.linkedIds.includes(idB);
     if (unlink) {
-      vaultActions.updateCurio(idA, { linkedIds: a.linkedIds.filter((x) => x !== idB) });
-      vaultActions.updateCurio(idB, { linkedIds: b.linkedIds.filter((x) => x !== idA) });
-      toast(`Unlinked "${a.title}" and "${b.title}".`, 'info');
+      vaultActions.removeCurioLink(idA, idB);
     } else {
-      vaultActions.updateCurio(idA, { linkedIds: [...new Set([...a.linkedIds, idB])] });
-      vaultActions.updateCurio(idB, { linkedIds: [...new Set([...b.linkedIds, idA])] });
-      playSFX('forge');
-      awardXP(5, `Linked "${a.title}" ↔ "${b.title}"`);
+      vaultActions.ensureCurioLink(idA, idB);
     }
   },
 
@@ -405,6 +432,7 @@ export const vaultActions = {
     });
     setAudioEnabled(false);
     CloudSync.wipeAllData();
+    synapseActions.clearAll();
     toast('Vault wiped completely blank.', 'info');
   },
 
@@ -458,9 +486,23 @@ export const vaultActions = {
     });
     setAudioEnabled(Boolean(nextProfile.soundEnabled));
     CloudSync.replaceAllData(nextState);
+    if (Array.isArray(norm.synapses)) {
+      synapseActions.replaceAllSynapses(norm.synapses);
+    }
+    if (Array.isArray(norm.pathways)) {
+      synapseActions.replaceAllPathways(norm.pathways);
+    }
     playSFX('forge');
-    toast(`Restored ${norm.curios.length} Curios & ${norm.sectors.length} Sectors (${norm.format}).`, 'success');
-    return { format: norm.format, curiosCount: norm.curios.length, sectorsCount: norm.sectors.length };
+    const synNote = Array.isArray(norm.synapses) && norm.synapses.length > 0 ? `, ${norm.synapses.length} Synapses` : '';
+    const pwNote = Array.isArray(norm.pathways) && norm.pathways.length > 0 ? `, ${norm.pathways.length} Pathways` : '';
+    toast(`Restored ${norm.curios.length} Curios, ${norm.sectors.length} Sectors${synNote}${pwNote} (${norm.format}).`, 'success');
+    return {
+      format: norm.format,
+      curiosCount: norm.curios.length,
+      sectorsCount: norm.sectors.length,
+      synapsesCount: norm.synapses?.length || 0,
+      pathwaysCount: norm.pathways?.length || 0,
+    };
   },
 
   applyPackImport({ nextSectors = [], nextCurios = [], changedCurios = [], addedSectors = [] } = {}) {
@@ -490,8 +532,13 @@ export const vaultActions = {
     const matchedIds = [];
     const matchedTitles = [];
     curios.forEach((c) => {
-      const hay = [c.title, c.lore, c.examSpec, c.negativeTrap, c.status, ...(c.tags || []), c.modelRef?.name || '']
-        .join(' ').toLowerCase();
+      const hay = [
+        c.title, c.lore, c.examSpec, c.negativeTrap, c.status,
+        ...(c.tags || []),
+        ...(c.mandatoryKeywords || []),
+        ...(c.examinerTraps || []),
+        c.modelRef?.name || '',
+      ].join(' ').toLowerCase();
       if (!q || hay.includes(q)) {
         matchedIds.push(c.id);
         matchedTitles.push(c.title);

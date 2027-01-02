@@ -53,6 +53,7 @@ import { pastPaperActions } from './store/pastPaperStore.js';
 import { dfmActions } from './store/dfmStore.js';
 import { spoolActions } from './store/spoolStore.js';
 import { kanbanActions } from './store/kanbanStore.js';
+import { synapseActions } from './store/synapseStore.js';
 import { shortcutActions } from './store/shortcutStore.js';
 import { onTimerComplete } from './store/timerStore.js';
 import { fadeOutAmbient } from './lib/ambientAudio.js';
@@ -109,6 +110,7 @@ export default function App() {
     dfmActions.boot();
     spoolActions.boot();
     kanbanActions.boot();
+    synapseActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();

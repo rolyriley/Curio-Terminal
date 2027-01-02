@@ -2,21 +2,29 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D from 'react-force-graph-2d';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { synapseStore, synapseActions } from '../../store/synapseStore.js';
 import { settingsStore } from '../../services/settings.js';
 import { buildGraphData, idOf } from './graphBuilder.js';
+import { GraphInspectorDrawer } from './GraphInspectorDrawer.jsx';
 import { computeDependencyCascade, getCascadeColor } from '../../lib/graphIntel.js';
 import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
 import { hertaActions } from '../../store/hertaStore.js';
 import { diffActions } from '../../store/diffStore.js';
 import { RichMathText } from '../common/RichMathText.js';
+import { getSectorStyle, UNASSIGNED_SECTOR } from '../../lib/constants.js';
+import {
+  getSynapsePairKey,
+  searchGraphCurios,
+} from '../../lib/synapseModel.js';
 import {
   DEFAULT_GRAPH_OPTS,
   CIRCLE_PRESET_FORCES,
   CIRCLE_VELOCITY_DECAY,
   DEFAULT_VELOCITY_DECAY,
-  GENTLE_ORBIT_RAD_PER_FRAME,
   loadCircleMode,
   saveCircleMode,
+  loadGraphViewPrefs,
+  saveGraphViewPrefs,
   enableCirclePreset,
   disableCirclePreset,
   getGraphNodeRadius,
@@ -24,6 +32,9 @@ import {
   createCollisionForce,
   computeConstellationLabelAlpha,
   applyGentleOrbitStep,
+  computeGraphBounds,
+  applyRightClickRepelStep,
+  drawAnalogClockOverlay,
 } from '../../lib/graphConstellation.js';
 
 function drawHexagon(ctx, x, y, r) {
@@ -53,9 +64,29 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function withAlpha(color, alpha) {
+  const a = Math.max(0, Math.min(1, alpha));
+  if (typeof color !== 'string') return `rgba(148,163,184,${a})`;
+  if (color.startsWith('rgba(')) {
+    return color.replace(/rgba\(([^,]+),([^,]+),([^,]+),[^)]+\)/, `rgba($1,$2,$3,${a.toFixed(2)})`);
+  }
+  if (color.startsWith('#')) {
+    const hex = color.slice(1);
+    if (hex.length === 6) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      return `rgba(${r},${g},${b},${a.toFixed(2)})`;
+    }
+  }
+  return color;
+}
+
 export function KnowledgeGraphView({ onOpenModel }) {
   const sectors = useStore(vaultStore, (s) => s.sectors);
   const curios = useStore(vaultStore, (s) => s.curios);
+  const synapses = useStore(synapseStore, (s) => s.synapses);
+  const pathways = useStore(synapseStore, (s) => s.pathways);
   const tempCurios = useStore(sandboxStore, (s) => s.tempCurios);
   const sandboxActive = useStore(sandboxStore, (s) => s.active);
   const synthesisChallenge = useStore(sandboxStore, (s) => s.synthesisChallenge);
@@ -65,16 +96,23 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const highlightQuery = useStore(vaultStore, (s) => s.highlightQuery);
   const focusNodeId = useStore(vaultStore, (s) => s.focusNodeId);
   const focusTick = useStore(vaultStore, (s) => s.focusTick);
-  const isDaylight = useStore(settingsStore, (s) => (s.theme || 'default') === 'daylight');
+  const theme = useStore(settingsStore, (s) => s.theme || 'default');
+  const isDaylight = theme === 'daylight';
 
   const containerRef = useRef(null);
   const fgRef = useRef(null);
   const positionsRef = useRef(new Map());
   const savedForcesRef = useRef(null);
   const draggingNodeIdRef = useRef(null);
+  const isPanningRef = useRef(false);
   const fitTimerRef = useRef(null);
   const radialForceRef = useRef(null);
   const collisionForceRef = useRef(null);
+  const graphNodesRef = useRef([]);
+  const lastFrameMsRef = useRef(0);
+  const rightRepelRef = useRef({ active: false, sx: 0, sy: 0, worldX: 0, worldY: 0 });
+  const searchWrapRef = useRef(null);
+
   const initialCircleRef = useRef(null);
   if (initialCircleRef.current === null) {
     initialCircleRef.current = loadCircleMode();
@@ -82,16 +120,28 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [circleMode, setCircleMode] = useState(initialCircleRef.current);
+  const [viewPrefs, setViewPrefs] = useState(() => loadGraphViewPrefs());
   const [opts, setOpts] = useState(() => (
     initialCircleRef.current
       ? { ...DEFAULT_GRAPH_OPTS, ...CIRCLE_PRESET_FORCES, compactDots: true }
       : { ...DEFAULT_GRAPH_OPTS }
   ));
   const [showSettings, setShowSettings] = useState(false);
+  const [connectionFilter, setConnectionFilter] = useState('all'); // 'all' | 'synapse' | 'intra'
+  const [activePathwayId, setActivePathwayId] = useState('');
+  const [savingPathway, setSavingPathway] = useState(false);
+  const [pathwayName, setPathwayName] = useState('');
+  const [pathwaySubject, setPathwaySubject] = useState('');
+  const [frozen, setFrozen] = useState(false);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [hoverId, setHoverId] = useState(null);
+  const [hoveredLinkId, setHoveredLinkId] = useState(null);
+  const [inspector, setInspector] = useState(null); // null | { kind: 'node', curioId } | { kind: 'edge', edge }
   const [wireMode, setWireMode] = useState(false);
   const [wireSourceId, setWireSourceId] = useState(null);
+  const [wireDraft, setWireDraft] = useState(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [cascadeMode, setCascadeMode] = useState(false);
@@ -99,9 +149,43 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const [tempTitle, setTempTitle] = useState('');
   const [addingTemp, setAddingTemp] = useState(false);
 
+  const viewPrefsRef = useRef(viewPrefs);
+  viewPrefsRef.current = viewPrefs;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const frozenRef = useRef(frozen);
+  frozenRef.current = frozen;
+
+  const effectiveBreathingGlow = (viewPrefs.breathingGlow ?? !isDaylight) && !isDaylight;
   const graphReady = size.width > 0 && size.height > 0;
   const compactConstellation = circleMode && opts.compactDots;
 
+  const updateViewPrefs = useCallback((patch) => {
+    setViewPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveGraphViewPrefs(next);
+      return next;
+    });
+  }, []);
+
+  // Debounce multi-field search (120ms)
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(search), 120);
+    return () => clearTimeout(id);
+  }, [search]);
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    const onDocDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDocDown);
+    return () => window.removeEventListener('pointerdown', onDocDown);
+  }, []);
+
+  // Resize observer
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
@@ -119,12 +203,32 @@ export function KnowledgeGraphView({ onOpenModel }) {
     }
   }, []);
 
+  // Release panning & right-click repel on global pointerup/blur
+  useEffect(() => {
+    const clearPointerStates = () => {
+      isPanningRef.current = false;
+      rightRepelRef.current.active = false;
+    };
+    window.addEventListener('pointerup', clearPointerStates);
+    window.addEventListener('blur', clearPointerStates);
+    return () => {
+      window.removeEventListener('pointerup', clearPointerStates);
+      window.removeEventListener('blur', clearPointerStates);
+    };
+  }, []);
+
+  // Repaint on theme switch
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg) return;
     const z = fg.zoom?.();
     if (typeof z === 'number') fg.zoom(z, 0);
-  }, [isDaylight]);
+  }, [theme]);
+
+  const activePathway = useMemo(
+    () => pathways.find((p) => p.id === activePathwayId) || null,
+    [pathways, activePathwayId],
+  );
 
   const {
     showSectors,
@@ -135,22 +239,41 @@ export function KnowledgeGraphView({ onOpenModel }) {
     colorMode,
   } = opts;
 
+  // Unfiltered base graph (used by Inspector drawer to always list all connected synapses)
+  const baseGraphData = useMemo(() => buildGraphData({
+    sectors,
+    curios,
+    tempCurios,
+    synapses,
+    opts: { showSectors, showTags, showGhosts, showModels, showOrphans, colorMode },
+    localRootId: null,
+    positions: positionsRef.current,
+  }), [sectors, curios, tempCurios, synapses, showSectors, showTags, showGhosts, showModels, showOrphans, colorMode]);
+
   const graphData = useMemo(() => {
     const built = buildGraphData({
       sectors,
       curios,
       tempCurios,
+      synapses,
+      pathway: activePathway,
+      connectionFilter,
       opts: { showSectors, showTags, showGhosts, showModels, showOrphans, colorMode },
       localRootId,
       localDepth,
       positions: positionsRef.current,
     });
-    return {
-      nodes: built.nodes.map((n) => ({ ...n })),
-      links: built.links.map((l) => ({ ...l })),
-    };
-  }, [sectors, curios, tempCurios, localRootId, localDepth, showSectors, showTags, showGhosts, showModels, showOrphans, colorMode]);
+    const nodes = built.nodes.map((n) => (frozenRef.current ? { ...n, fx: n.x, fy: n.y, __frozenPin: true } : { ...n }));
+    const links = built.links.map((l) => ({ ...l }));
+    return { nodes, links, synapseCount: built.synapseCount };
+  }, [
+    sectors, curios, tempCurios, synapses, activePathway, connectionFilter,
+    localRootId, localDepth, showSectors, showTags, showGhosts, showModels, showOrphans, colorMode,
+  ]);
 
+  graphNodesRef.current = graphData.nodes;
+
+  // Force registration & updates
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg || !graphReady) return;
@@ -182,54 +305,123 @@ export function KnowledgeGraphView({ onOpenModel }) {
     }
     fg.d3Force('collide', collisionForceRef.current);
 
-    fg.d3ReheatSimulation();
+    if (!frozenRef.current) {
+      fg.d3ReheatSimulation();
+    }
   }, [opts.repel, opts.distance, opts.centralGravity, circleMode, compactConstellation, graphData, graphReady]);
 
+  // Unified zero-churn RAF loop: Graph Orbit + Right-Click Repel
   useEffect(() => {
-    if (!circleMode || !opts.gentleOrbit) return undefined;
+    const needOrbit = viewPrefs.orbitEnabled && viewPrefs.orbitSpeed > 0;
+    const needRepel = viewPrefs.rightClickRepel;
+    if (!needOrbit && !needRepel) return undefined;
+
     let rafId = 0;
-    const step = () => {
-      if (!draggingNodeIdRef.current) {
-        applyGentleOrbitStep(graphData.nodes, {
-          angleRad: GENTLE_ORBIT_RAD_PER_FRAME,
+    lastFrameMsRef.current = performance.now();
+
+    const tick = (now) => {
+      const dtMs = Math.min(50, Math.max(1, now - (lastFrameMsRef.current || now)));
+      lastFrameMsRef.current = now;
+      const vp = viewPrefsRef.current;
+      const nodes = graphNodesRef.current;
+
+      if (vp.orbitEnabled && vp.orbitSpeed > 0 && !draggingNodeIdRef.current && !isPanningRef.current && !frozenRef.current) {
+        applyGentleOrbitStep(nodes, {
+          angleRad: vp.orbitSpeed * dtMs,
           draggingNodeId: draggingNodeIdRef.current,
         });
       }
-      rafId = requestAnimationFrame(step);
+
+      if (vp.rightClickRepel && rightRepelRef.current.active && fgRef.current) {
+        const fg = fgRef.current;
+        const wc = fg.screen2GraphCoords(rightRepelRef.current.sx, rightRepelRef.current.sy);
+        rightRepelRef.current.worldX = wc.x;
+        rightRepelRef.current.worldY = wc.y;
+        const worldRadius = 360 / Math.max(0.25, fg.zoom?.() || 1);
+        applyRightClickRepelStep(nodes, {
+          worldX: wc.x,
+          worldY: wc.y,
+          radius: worldRadius,
+          strength: 18 / Math.max(0.35, Math.sqrt(fg.zoom?.() || 1)),
+          dtScale: dtMs / 16.67,
+        });
+      }
+
+      rafId = requestAnimationFrame(tick);
     };
-    rafId = requestAnimationFrame(step);
+
+    rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [circleMode, opts.gentleOrbit, graphData.nodes]);
+  }, [viewPrefs.orbitEnabled, viewPrefs.orbitSpeed, viewPrefs.rightClickRepel]);
+
+  const scheduleFit = useCallback((delayMs = 150, durationMs = 450, padding = 48) => {
+    if (fitTimerRef.current) clearTimeout(fitTimerRef.current);
+    fitTimerRef.current = setTimeout(() => {
+      fgRef.current?.zoomToFit(durationMs, padding);
+      fitTimerRef.current = null;
+    }, delayMs);
+  }, []);
 
   const handleToggleCircleMode = useCallback(() => {
-    if (fitTimerRef.current) {
-      clearTimeout(fitTimerRef.current);
-      fitTimerRef.current = null;
-    }
     if (!circleMode) {
       const { nextOpts, savedForces } = enableCirclePreset(opts);
       savedForcesRef.current = savedForces;
       setOpts(nextOpts);
       setCircleMode(true);
       saveCircleMode(true);
-      fitTimerRef.current = setTimeout(() => {
-        fgRef.current?.zoomToFit(450, 48);
-        fitTimerRef.current = null;
-      }, 450);
+      scheduleFit(450, 450, 48);
     } else {
       const restored = disableCirclePreset(opts, savedForcesRef.current);
       setOpts(restored);
       setCircleMode(false);
       saveCircleMode(false);
     }
-  }, [circleMode, opts]);
+  }, [circleMode, opts, scheduleFit]);
+
+  const handleToggleFrozen = useCallback(() => {
+    setFrozen((prev) => {
+      const next = !prev;
+      graphNodesRef.current.forEach((n) => {
+        if (next) {
+          if (n.fx == null && n.fy == null) {
+            n.__frozenPin = true;
+            n.fx = n.x;
+            n.fy = n.y;
+          }
+          n.vx = 0;
+          n.vy = 0;
+        } else if (n.__frozenPin) {
+          delete n.__frozenPin;
+          n.fx = undefined;
+          n.fy = undefined;
+        }
+      });
+      if (!next) {
+        fgRef.current?.d3ReheatSimulation();
+      }
+      return next;
+    });
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setSearch('');
+    setDebouncedSearch('');
+    setSearchOpen(false);
+    setConnectionFilter('all');
+    setActivePathwayId('');
+    setCascadeRootId(null);
+    setCascadeMode(false);
+    vaultActions.clearGraphHighlight();
+    if (localRootId) vaultActions.exitLocalGraph();
+    scheduleFit(180, 420, 44);
+  }, [localRootId, scheduleFit]);
 
   useEffect(() => {
     if (!focusTick || !focusNodeId || !fgRef.current) return;
     const target = graphData.nodes.find((n) => n.id === focusNodeId);
     if (target && Number.isFinite(target.x) && Number.isFinite(target.y)) {
       fgRef.current.centerAt(target.x, target.y, 600);
-      fgRef.current.zoom(2.4, 600);
+      fgRef.current.zoom(2.2, 600);
     }
   }, [focusTick, focusNodeId, graphData.nodes]);
 
@@ -254,26 +446,71 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const q = search.trim().toLowerCase();
 
+  const searchHits = useMemo(
+    () => searchGraphCurios(debouncedSearch, curios, sectors, { limit: 10 }),
+    [debouncedSearch, curios, sectors],
+  );
+
+  const jumpToCurioNode = useCallback((curioId) => {
+    if (!curioId) return;
+    // Clear blocking filters if target isn't currently visible
+    const isVisibleNow = graphNodesRef.current.some((n) => n.id === curioId);
+    if (!isVisibleNow) {
+      setActivePathwayId('');
+      setConnectionFilter('all');
+      if (localRootId) vaultActions.exitLocalGraph();
+    }
+    setInspector({ kind: 'node', curioId });
+    setSearchOpen(false);
+    vaultActions.highlightGraphNodes(curios.find((c) => c.id === curioId)?.title || '');
+    setTimeout(() => {
+      const target = graphNodesRef.current.find((n) => n.id === curioId) || positionsRef.current.get(curioId);
+      if (target && Number.isFinite(target.x) && Number.isFinite(target.y) && fgRef.current) {
+        fgRef.current.centerAt(target.x, target.y, 500);
+        fgRef.current.zoom(2.0, 500);
+      }
+    }, 80);
+  }, [curios, localRootId]);
+
+  const handleSelectSearchHit = useCallback((hit) => {
+    setSearch(hit.title);
+    setDebouncedSearch(hit.title);
+    jumpToCurioNode(hit.id);
+  }, [jumpToCurioNode]);
+
   const paintNode = useCallback((node, ctx, globalScale) => {
     positionsRef.current.set(node.id, { x: node.x, y: node.y });
     const r = getGraphNodeRadius(node, { compactDots: compactConstellation });
-    const matchesSearch = Boolean(q && node.label.toLowerCase().includes(q));
+    const matchesSearch = Boolean(q && (
+      node.label.toLowerCase().includes(q)
+      || (Array.isArray(node.mandatoryKeywords) && node.mandatoryKeywords.some((k) => k.toLowerCase().includes(q)))
+      || (Array.isArray(node.examinerTraps) && node.examinerTraps.some((t) => t.toLowerCase().includes(q)))
+    ));
     const isHertaHit = highlightSet.has(node.id);
-    const isSelected = selectedSet.has(node.id);
+    const isInspected = inspector?.kind === 'node' && inspector.curioId === node.curioId;
+    const isSelected = selectedSet.has(node.id) || isInspected;
     const isWireSrc = wireSourceId === node.id;
     const cascadeDepth = cascade ? cascade.depthById.get(node.id) : undefined;
     const inCascade = cascade ? cascadeDepth !== undefined : true;
+    const isFocusedNode = isSelected || isHertaHit || matchesSearch || isWireSrc || hoverId === node.id;
     const isDimmed = (cascade && !inCascade)
       || (neighborSet && !neighborSet.has(node.id))
       || (q && !matchesSearch)
       || (highlightSet.size > 0 && !isHertaHit && !q);
 
-    ctx.save();
-    ctx.globalAlpha = isDimmed ? (isDaylight ? 0.18 : 0.12) : 1;
+    const vp = viewPrefsRef.current;
+    const curTheme = themeRef.current;
+    const clockDim = vp.clockMode && !isFocusedNode ? 0.42 : 1;
+    const glowActive = (vp.breathingGlow ?? (curTheme !== 'daylight')) && curTheme !== 'daylight';
+    const pulse = glowActive ? (0.5 + 0.5 * Math.sin(performance.now() * 0.0022)) : 0;
 
-    if (isHertaHit || matchesSearch || isWireSrc || isSelected || (cascade && inCascade) || hoverId === node.id) {
+    ctx.save();
+    ctx.globalAlpha = (isDimmed ? (isDaylight ? 0.18 : 0.12) : 1) * clockDim;
+
+    if (isFocusedNode || (cascade && inCascade) || (glowActive && !isDimmed && (node.type === 'sector' || node.tier === 1))) {
       ctx.beginPath();
-      ctx.arc(node.x, node.y, r + (compactConstellation ? 4.2 : 5.5), 0, Math.PI * 2);
+      const extraR = isFocusedNode ? (compactConstellation ? 4.2 : 5.5) : (2.2 + pulse * 3.8);
+      ctx.arc(node.x, node.y, r + extraR, 0, Math.PI * 2);
       if (isDaylight) {
         ctx.fillStyle = cascade && inCascade
           ? `${getCascadeColor(cascadeDepth)}38`
@@ -284,7 +521,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
               : matchesSearch
                 ? 'rgba(2,132,199,0.24)'
                 : 'rgba(79,70,229,0.18)';
-      } else {
+      } else if (isFocusedNode || (cascade && inCascade)) {
         ctx.fillStyle = cascade && inCascade
           ? `${getCascadeColor(cascadeDepth)}44`
           : isSelected
@@ -294,6 +531,8 @@ export function KnowledgeGraphView({ onOpenModel }) {
               : isWireSrc
                 ? 'rgba(34,211,238,0.35)'
                 : 'rgba(139,92,246,0.26)';
+      } else {
+        ctx.fillStyle = withAlpha(node.color, 0.10 + pulse * 0.16);
       }
       ctx.fill();
     }
@@ -302,9 +541,9 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.save();
       ctx.translate(node.x, node.y);
       ctx.rotate(Math.PI / 4);
-      if (compactConstellation && !isDaylight) {
+      if (glowActive) {
         ctx.shadowColor = node.color;
-        ctx.shadowBlur = 5;
+        ctx.shadowBlur = 4 + pulse * 4;
       }
       ctx.fillStyle = node.color;
       ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -328,9 +567,9 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.setLineDash([]);
     } else if (node.type === 'model') {
       drawHexagon(ctx, node.x, node.y, r);
-      if (compactConstellation && !isDaylight) {
+      if (glowActive) {
         ctx.shadowColor = '#22d3ee';
-        ctx.shadowBlur = 7;
+        ctx.shadowBlur = 6 + pulse * 4;
       }
       ctx.fillStyle = isDaylight ? '#e0f2fe' : 'rgba(34,211,238,0.22)';
       ctx.fill();
@@ -371,23 +610,26 @@ export function KnowledgeGraphView({ onOpenModel }) {
             : cascade && inCascade
               ? getCascadeColor(cascadeDepth)
               : (node.type === 'sector' ? node.color : '#ffffff');
-      } else if (compactConstellation) {
-        ctx.shadowColor = cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color;
-        ctx.shadowBlur = node.type === 'sector' || (node.degree || 0) >= 3 ? 12 : 6;
+      } else if (compactConstellation || glowActive) {
+        if (glowActive) {
+          ctx.shadowColor = cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color;
+          const baseBlur = node.type === 'sector' || (node.degree || 0) >= 3 || node.tier === 1 ? 10 : 5;
+          ctx.shadowBlur = baseBlur + pulse * 6;
+        }
         ctx.fillStyle = node.type === 'sector'
-          ? `${node.color}42`
+          ? (compactConstellation ? `${node.color}42` : '#12121f')
           : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
         ctx.fill();
         ctx.shadowColor = 'transparent';
         ctx.shadowBlur = 0;
-        ctx.lineWidth = isSelected ? 2.6 : node.type === 'sector' ? 2.0 : 0.9;
+        ctx.lineWidth = isSelected ? 2.6 : node.type === 'sector' ? 2.0 : (compactConstellation ? 0.9 : 1.8);
         ctx.strokeStyle = isSelected
           ? '#22d3ee'
           : isHertaHit
             ? '#eab308'
             : cascade && inCascade
               ? getCascadeColor(cascadeDepth)
-              : (node.type === 'sector' ? node.color : 'rgba(9,9,15,0.55)');
+              : (node.type === 'sector' ? node.color : (compactConstellation ? 'rgba(9,9,15,0.55)' : (node.ringColor || '#09090f')));
       } else {
         ctx.fillStyle = node.type === 'sector'
           ? '#12121f'
@@ -492,7 +734,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.restore();
     }
     ctx.restore();
-  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade, isDaylight, compactConstellation, localRootId]);
+  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade, isDaylight, compactConstellation, localRootId, inspector]);
 
   const paintPointerArea = useCallback((node, color, ctx) => {
     const isTouch = typeof window !== 'undefined' && window.innerWidth < 768;
@@ -533,11 +775,24 @@ export function KnowledgeGraphView({ onOpenModel }) {
       return;
     }
     if (wireMode) {
-      if (node.type !== 'curio' || node.isEphemeral) return vaultActions.toast('Wire Mode connects Vault Curio nodes — click a Curio circle.', 'warn');
+      if (node.type !== 'curio' || node.isEphemeral) {
+        return vaultActions.toast('Wire Mode connects Vault Curio nodes — click a Curio circle.', 'warn');
+      }
       if (!wireSourceId) {
         setWireSourceId(node.id);
+      } else if (wireSourceId === node.id) {
+        setWireSourceId(null);
       } else {
-        vaultActions.toggleCurioWireLink(wireSourceId, node.id);
+        const pairKey = getSynapsePairKey(wireSourceId, node.id);
+        const existingSyn = synapses.find((x) => getSynapsePairKey(x.source, x.target) === pairKey) || null;
+        setWireDraft({
+          sourceId: wireSourceId,
+          targetId: node.id,
+          type: existingSyn?.type === 'synapse' ? 'synapse' : 'intra',
+          label: existingSyn?.label || '',
+          mechanism: existingSyn?.mechanism || '',
+          existingSynapseId: existingSyn?.id || null,
+        });
         setWireSourceId(null);
       }
       return;
@@ -550,7 +805,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
           () => sandboxActions.promoteTempCurio(node.curioId),
         );
       } else {
-        vaultActions.setInspectCurioId(node.curioId);
+        setInspector({ kind: 'node', curioId: node.curioId });
       }
     } else if (node.type === 'ghost') vaultActions.forgeFromGhostTitle(node.ghostTitle);
     else if (node.type === 'sector') {
@@ -561,7 +816,195 @@ export function KnowledgeGraphView({ onOpenModel }) {
       if (onOpenModel && owner) onOpenModel(owner);
       else vaultActions.setCenterTab('lab');
     }
-  }, [wireMode, wireSourceId, selectMode, cascadeMode, curios, onOpenModel]);
+  }, [wireMode, wireSourceId, selectMode, cascadeMode, curios, synapses, onOpenModel]);
+
+  const handleLinkClick = useCallback((link) => {
+    if (!link) return;
+    const sId = idOf(link.source);
+    const tId = idOf(link.target);
+    const isCurioPair = curios.some((c) => c.id === sId) && curios.some((c) => c.id === tId);
+    if (!isCurioPair) return;
+    setInspector({ kind: 'edge', edge: link });
+  }, [curios]);
+
+  const getLinkColor = useCallback((l) => {
+    const s = idOf(l.source);
+    const t = idOf(l.target);
+    const isSynapse = l.edgeType === 'synapse';
+    const isInspectedEdge = inspector?.kind === 'edge' && (
+      inspector.edge.id === l.id
+      || (inspector.edge.synapseId && inspector.edge.synapseId === l.synapseId)
+    );
+    const isHoveredEdge = hoveredLinkId && hoveredLinkId === l.id;
+    const clockDim = viewPrefsRef.current.clockMode && !isInspectedEdge && !isHoveredEdge ? 0.42 : 1;
+
+    if (isDaylight) {
+      if (isInspectedEdge || isHoveredEdge) return '#4f46e5';
+      if (cascade) {
+        const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
+        return cascade.affectedEdgeSet.has(key) ? '#4f46e5' : 'rgba(148, 163, 184, 0.14)';
+      }
+      const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
+      if (neighborSet && hi) return isSynapse ? '#b45309' : '#4f46e5';
+      if (isSynapse) return withAlpha('#d97706', (hi ? 0.88 : 0.18) * clockDim);
+      if (l.kind === 'model') return withAlpha('#0284c7', (hi ? 0.85 : 0.14) * clockDim);
+      if (l.kind === 'curio' || l.kind === 'wiki') return withAlpha('#4f46e5', (hi ? 0.72 : 0.14) * clockDim);
+      if (l.kind === 'tag') return withAlpha('#0d9488', (hi ? 0.65 : 0.14) * clockDim);
+      return withAlpha('#94a3b8', (hi ? 0.85 : 0.18) * clockDim);
+    }
+
+    if (isInspectedEdge || isHoveredEdge) return '#22d3ee';
+    if (cascade) {
+      const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
+      return cascade.affectedEdgeSet.has(key) ? 'rgba(34,211,238,0.82)' : 'rgba(148,163,184,0.04)';
+    }
+    const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
+    if (isSynapse) return withAlpha('#fbbf24', (hi ? 0.82 : 0.12) * clockDim);
+    if (l.kind === 'model') return withAlpha('#22d3ee', (hi ? 0.75 : 0.08) * clockDim);
+    if (l.kind === 'curio' || l.kind === 'wiki') return withAlpha('#8b5cf6', (hi ? 0.62 : 0.08) * clockDim);
+    if (l.kind === 'tag') return withAlpha('#2dd4bf', (hi ? 0.38 : 0.05) * clockDim);
+    return withAlpha('#94a3b8', (hi ? 0.30 : 0.05) * clockDim);
+  }, [cascade, neighborSet, isDaylight, inspector, hoveredLinkId]);
+
+  const getLinkWidth = useCallback((l) => {
+    const isInspectedEdge = inspector?.kind === 'edge' && inspector.edge.id === l.id;
+    const isHoveredEdge = hoveredLinkId && hoveredLinkId === l.id;
+    if (isInspectedEdge || isHoveredEdge) return l.edgeType === 'synapse' ? 3.2 : 2.6;
+    if (l.edgeType === 'synapse') return 2.4;
+    if (isDaylight) return (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.75 : 1.25);
+    return (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.6 : 1);
+  }, [isDaylight, inspector, hoveredLinkId]);
+
+  const paintLinkLabel = useCallback((link, ctx, globalScale) => {
+    if (!link?.label) return;
+    const isInspectedEdge = inspector?.kind === 'edge' && inspector.edge.id === link.id;
+    const isHoveredEdge = hoveredLinkId && hoveredLinkId === link.id;
+    const show = isInspectedEdge || isHoveredEdge || (link.edgeType === 'synapse' && globalScale >= 1.25);
+    if (!show) return;
+    const s = link.source;
+    const t = link.target;
+    if (!s || !t || !Number.isFinite(s.x) || !Number.isFinite(t.x)) return;
+
+    const mx = (s.x + t.x) * 0.5;
+    const my = (s.y + t.y) * 0.5;
+    const sqrtScale = Math.sqrt(Math.max(0.6, globalScale));
+    const fontSize = Math.max(6, 9 / sqrtScale);
+    const label = link.label.length > 26 ? `${link.label.slice(0, 24)}…` : link.label;
+
+    ctx.save();
+    ctx.font = `600 ${fontSize}px "JetBrains Mono", monospace`;
+    const padX = Math.max(2.5, 4 / sqrtScale);
+    const padY = Math.max(1.2, 1.8 / sqrtScale);
+    const w = ctx.measureText(label).width + padX * 2;
+    const h = fontSize + padY * 2;
+    drawRoundedRect(ctx, mx - w / 2, my - h / 2, w, h, Math.max(2, 3 / sqrtScale));
+    if (isDaylight) {
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.94)';
+      ctx.fill();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = Math.max(0.6, 0.9 / sqrtScale);
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+    } else {
+      ctx.fillStyle = 'rgba(9, 9, 15, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = isInspectedEdge || isHoveredEdge ? '#22d3ee' : 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = Math.max(0.5, 0.8 / sqrtScale);
+      ctx.stroke();
+      ctx.fillStyle = isInspectedEdge || isHoveredEdge ? '#67e8f9' : '#fde68a';
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, mx, my + 0.3);
+    ctx.restore();
+  }, [inspector, hoveredLinkId, isDaylight]);
+
+  const handleRenderFramePost = useCallback((ctx, globalScale) => {
+    const vp = viewPrefsRef.current;
+    if (vp.clockMode) {
+      const bounds = computeGraphBounds(graphNodesRef.current);
+      drawAnalogClockOverlay(ctx, {
+        cx: bounds.cx,
+        cy: bounds.cy,
+        radius: bounds.clockDiameter * 0.5,
+        globalScale,
+        date: new Date(),
+        theme: themeRef.current,
+      });
+    }
+    if (vp.rightClickRepel && rightRepelRef.current.active) {
+      const r = 360 / Math.max(0.25, globalScale || 1);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(rightRepelRef.current.worldX, rightRepelRef.current.worldY, r, 0, Math.PI * 2);
+      ctx.strokeStyle = themeRef.current === 'daylight' ? 'rgba(79, 70, 229, 0.35)' : 'rgba(34, 211, 238, 0.38)';
+      ctx.lineWidth = Math.max(0.8, 1.5 / Math.max(0.35, globalScale || 1));
+      ctx.setLineDash([6, 6]);
+      ctx.stroke();
+      ctx.fillStyle = themeRef.current === 'daylight' ? 'rgba(79, 70, 229, 0.05)' : 'rgba(34, 211, 238, 0.06)';
+      ctx.fill();
+      ctx.restore();
+    }
+  }, []);
+
+  const handleSaveSynapseFromInspector = useCallback((payload) => {
+    vaultActions.ensureCurioLink(payload.source, payload.target, { silent: true });
+    const saved = synapseActions.upsertSynapse(payload);
+    if (!saved) return;
+    setInspector({
+      kind: 'edge',
+      edge: {
+        id: saved.id,
+        source: saved.source,
+        target: saved.target,
+        kind: saved.type === 'synapse' ? 'synapse' : 'curio',
+        edgeType: saved.type,
+        synapseId: saved.id,
+        label: saved.label,
+        mechanism: saved.mechanism,
+      },
+    });
+    vaultActions.toast(`Saved ${saved.type === 'synapse' ? 'Cross-Syllabus Synapse' : 'Intra-Chapter Link'}.`, 'success');
+  }, []);
+
+  const handleRemoveLinkFromInspector = useCallback((edge) => {
+    const sId = idOf(edge.source);
+    const tId = idOf(edge.target);
+    if (edge.synapseId) synapseActions.deleteSynapse(edge.synapseId);
+    vaultActions.removeCurioLink(sId, tId);
+    setInspector(null);
+  }, []);
+
+  const handleSavePathwaySubmit = (e) => {
+    e.preventDefault();
+    if (!pathwayName.trim()) return;
+    const nodeIds = selectedIds.length > 0
+      ? selectedIds
+      : graphData.nodes.filter((n) => n.type === 'curio').map((n) => n.id);
+    if (nodeIds.length === 0) {
+      vaultActions.toast('Select or display at least one Curio to save a pathway.', 'warn');
+      return;
+    }
+    const idSet = new Set(nodeIds);
+    const edgeIds = graphData.links
+      .filter((l) => idSet.has(idOf(l.source)) && idSet.has(idOf(l.target)))
+      .map((l) => l.synapseId || l.id)
+      .filter(Boolean);
+    const saved = synapseActions.savePathway({
+      name: pathwayName.trim(),
+      subject: pathwaySubject.trim(),
+      nodeIds,
+      edgeIds,
+    });
+    if (saved) {
+      setActivePathwayId(saved.id);
+      setPathwayName('');
+      setPathwaySubject('');
+      setSavingPathway(false);
+      vaultActions.toast(`Saved pathway "${saved.name}" (${saved.nodeIds.length} nodes).`, 'success');
+      scheduleFit(150, 420, 56);
+    }
+  };
 
   const selectedCurios = useMemo(
     () => selectedIds.map((id) => curios.find((c) => c.id === id)).filter(Boolean),
@@ -574,36 +1017,49 @@ export function KnowledgeGraphView({ onOpenModel }) {
     : null;
   const cascadeRoot = cascadeRootId ? [...curios, ...tempCurios].find((c) => c.id === cascadeRootId) : null;
 
-  const getLinkColor = useCallback((l) => {
-    const s = idOf(l.source);
-    const t = idOf(l.target);
-    if (isDaylight) {
-      if (cascade) {
-        const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
-        return cascade.affectedEdgeSet.has(key) ? '#4f46e5' : 'rgba(148, 163, 184, 0.14)';
-      }
-      const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
-      if (neighborSet && hi) return '#4f46e5';
-      if (l.kind === 'model') return hi ? '#0284c7' : 'rgba(2, 132, 199, 0.14)';
-      if (l.kind === 'curio' || l.kind === 'wiki') return hi ? '#4f46e5' : 'rgba(79, 70, 229, 0.14)';
-      if (l.kind === 'tag') return hi ? '#0d9488' : 'rgba(13, 148, 136, 0.14)';
-      return hi ? '#94a3b8' : 'rgba(148, 163, 184, 0.18)';
+  const wireSrcCurio = wireDraft ? curios.find((c) => c.id === wireDraft.sourceId) : null;
+  const wireTgtCurio = wireDraft ? curios.find((c) => c.id === wireDraft.targetId) : null;
+
+  const needsContinuousRedraw = Boolean(
+    viewPrefs.clockMode
+    || (viewPrefs.orbitEnabled && viewPrefs.orbitSpeed > 0)
+    || effectiveBreathingGlow
+    || viewPrefs.rightClickRepel,
+  );
+
+  const handleContainerPointerDown = (e) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    if (e.button === 2 && viewPrefsRef.current.rightClickRepel) {
+      rightRepelRef.current.active = true;
+      rightRepelRef.current.sx = e.clientX - rect.left;
+      rightRepelRef.current.sy = e.clientY - rect.top;
+    } else if (e.button === 0 && e.target.tagName === 'CANVAS' && !draggingNodeIdRef.current) {
+      isPanningRef.current = true;
     }
-    if (cascade) {
-      const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
-      return cascade.affectedEdgeSet.has(key) ? 'rgba(34,211,238,0.82)' : 'rgba(148,163,184,0.04)';
+  };
+
+  const handleContainerPointerMove = (e) => {
+    if (!rightRepelRef.current.active) return;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    rightRepelRef.current.sx = e.clientX - rect.left;
+    rightRepelRef.current.sy = e.clientY - rect.top;
+  };
+
+  const handleContextMenu = (e) => {
+    if (viewPrefsRef.current.rightClickRepel) {
+      e.preventDefault();
     }
-    const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
-    if (l.kind === 'model') return hi ? 'rgba(34,211,238,0.75)' : 'rgba(34,211,238,0.08)';
-    if (l.kind === 'curio' || l.kind === 'wiki') return hi ? 'rgba(139,92,246,0.62)' : 'rgba(139,92,246,0.08)';
-    if (l.kind === 'tag') return hi ? 'rgba(45,212,191,0.38)' : 'rgba(45,212,191,0.05)';
-    return hi ? 'rgba(148,163,184,0.30)' : 'rgba(148,163,184,0.05)';
-  }, [cascade, neighborSet, isDaylight]);
+  };
 
   return (
     <div
       ref={containerRef}
       data-graph-canvas="true"
+      onPointerDown={handleContainerPointerDown}
+      onPointerMove={handleContainerPointerMove}
+      onContextMenu={handleContextMenu}
       className={isDaylight ? 'relative w-full h-full overflow-hidden' : 'relative w-full h-full overflow-hidden bg-void/40'}
       style={isDaylight ? {
         backgroundColor: '#f8fafc',
@@ -611,7 +1067,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
         backgroundSize: '24px 24px',
       } : undefined}
     >
-      {size.width > 0 && size.height > 0 && (
+      {graphReady && (
         <ForceGraph2D
           ref={fgRef}
           width={size.width}
@@ -622,30 +1078,141 @@ export function KnowledgeGraphView({ onOpenModel }) {
           nodePointerAreaPaint={paintPointerArea}
           onNodeHover={(n) => setHoverId(n ? n.id : null)}
           onNodeClick={handleNodeClick}
-          onNodeDrag={(n) => { draggingNodeIdRef.current = n?.id || null; }}
-          onNodeDragEnd={() => { draggingNodeIdRef.current = null; }}
-          d3VelocityDecay={circleMode ? CIRCLE_VELOCITY_DECAY : DEFAULT_VELOCITY_DECAY}
-          autoPauseRedraw={!(circleMode && opts.gentleOrbit)}
+          onNodeDrag={(n) => { draggingNodeIdRef.current = n?.id || null; isPanningRef.current = false; }}
+          onNodeDragEnd={(n) => {
+            draggingNodeIdRef.current = null;
+            if (frozenRef.current && n) {
+              n.fx = n.x;
+              n.fy = n.y;
+            }
+          }}
+          onBackgroundClick={() => {
+            setInspector(null);
+            setSearchOpen(false);
+          }}
+          onLinkClick={handleLinkClick}
+          onLinkHover={(l) => setHoveredLinkId(l?.id || null)}
+          linkHoverPrecision={6}
           linkColor={getLinkColor}
-          linkWidth={(l) => (isDaylight
-            ? (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.75 : 1.25)
-            : (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.6 : 1))}
+          linkWidth={getLinkWidth}
+          linkCanvasObjectMode={() => 'after'}
+          linkCanvasObject={paintLinkLabel}
           linkLineDash={(l) => (l.kind === 'ghost' ? [4, 4] : null)}
           linkDirectionalArrowLength={(l) => (opts.showArrows && l.directed ? 5 : 0)}
           linkDirectionalArrowRelPos={0.82}
-          cooldownTicks={circleMode ? 220 : 140}
+          onRenderFramePost={handleRenderFramePost}
+          d3VelocityDecay={circleMode ? CIRCLE_VELOCITY_DECAY : DEFAULT_VELOCITY_DECAY}
+          autoPauseRedraw={!needsContinuousRedraw}
+          cooldownTicks={frozen ? 0 : (circleMode ? 220 : 140)}
         />
       )}
 
       {/* Top HUD Controls */}
-      <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none max-w-full">
+      <div className="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-2 pointer-events-none max-w-full z-10">
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto max-w-full">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Highlight node..."
-            className="input-hud !w-36 sm:!w-40 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
-          />
+          {/* Debounced Multi-Field Search */}
+          <div ref={searchWrapRef} className="relative">
+            <input
+              value={search}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => { setSearch(e.target.value); setSearchOpen(true); }}
+              placeholder="Highlight node..."
+              aria-label="Search nodes, keywords, and traps"
+              className="input-hud !w-36 sm:!w-44 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
+            />
+            {searchOpen && debouncedSearch.trim().length > 0 && (
+              <div
+                data-search-dropdown="true"
+                className="absolute top-full left-0 mt-1 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto glass-strong rounded-xl p-1.5 shadow-2xl border border-violet-500/35 z-30 space-y-1"
+              >
+                {searchHits.length === 0 ? (
+                  <div className="px-2.5 py-2 text-[11px] font-mono text-slate-400">
+                    No matching title, keyword, tag, or trap.
+                  </div>
+                ) : searchHits.map((hit) => {
+                  const st = getSectorStyle(hit.sectorColor);
+                  return (
+                    <button
+                      key={hit.id}
+                      type="button"
+                      onClick={() => handleSelectSearchHit(hit)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/5 transition-colors cursor-pointer space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white truncate">{hit.title}</span>
+                        <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-violet-500/15 text-violet-300 border border-violet-500/35 shrink-0">
+                          T{hit.tier}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono">
+                        <span className={`px-1 py-0.2 rounded border ${st.badge}`}>{hit.sectorIcon} {hit.sectorName}</span>
+                        {hit.tags?.slice(0, 2).map((tag) => (
+                          <span key={tag} data-curio-tag="true" className="px-1 py-0.2 rounded bg-void border border-slate-800 text-slate-400">#{tag}</span>
+                        ))}
+                      </div>
+                      {hit.matchedField !== 'title' && (
+                        <div className="text-[10px] font-mono text-cyan-300 truncate">
+                          {hit.matchedField}: {hit.matchedSnippet}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <select
+            aria-label="Connection filter"
+            value={connectionFilter}
+            onChange={(e) => setConnectionFilter(e.target.value)}
+            className="input-hud !w-auto !py-1.5 !px-2 !text-[10px] font-mono !rounded-lg backdrop-blur-md"
+          >
+            <option value="all">All Links</option>
+            <option value="synapse">Synapses Only</option>
+            <option value="intra">Intra Only</option>
+          </select>
+
+          <select
+            aria-label="Pathway filter"
+            value={activePathwayId}
+            onChange={(e) => {
+              const id = e.target.value;
+              setActivePathwayId(id);
+              if (id) scheduleFit(150, 420, 56);
+            }}
+            className="input-hud !w-auto !max-w-36 !py-1.5 !px-2 !text-[10px] font-mono !rounded-lg backdrop-blur-md"
+          >
+            <option value="">Pathway: All</option>
+            {pathways.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setSavingPathway((v) => !v)}
+            title="Save current selection or visible nodes as a named Pathway"
+            className={`btn !py-1.5 !px-2 !text-[10px] cursor-pointer ${savingPathway ? 'chip-active' : ''}`}
+          >
+            + Path
+          </button>
+
+          {activePathway && (
+            <button
+              type="button"
+              onClick={() => {
+                synapseActions.deletePathway(activePathway.id);
+                setActivePathwayId('');
+                vaultActions.toast(`Deleted pathway "${activePathway.name}".`, 'info');
+              }}
+              title="Delete active pathway"
+              className="btn btn-danger !py-1.5 !px-2 !text-[10px] cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => { setWireMode((v) => !v); setWireSourceId(null); setSelectMode(false); setCascadeMode(false); }}
@@ -685,6 +1252,16 @@ export function KnowledgeGraphView({ onOpenModel }) {
           >
             ◎ Circle
           </button>
+          <button
+            type="button"
+            data-physics-toggle="true"
+            aria-pressed={frozen}
+            onClick={handleToggleFrozen}
+            title="Toggle live physics simulation or freeze node positions"
+            className={`btn !py-1.5 cursor-pointer ${frozen ? '!border-cyan-400/60 !bg-cyan-500/15 !text-cyan-200' : ''}`}
+          >
+            {frozen ? '❄ Frozen' : '⚡ Physics'}
+          </button>
           {sandboxActive && (
             <button
               type="button"
@@ -697,11 +1274,19 @@ export function KnowledgeGraphView({ onOpenModel }) {
           <button type="button" onClick={() => setShowSettings((v) => !v)} className={`btn !py-1.5 cursor-pointer ${showSettings ? 'chip-active' : ''}`}>
             ⚙ Forces
           </button>
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            title="Reset search, pathway, connection filter, and focus bubble"
+            className="btn !py-1.5 !px-2 !text-[10px] cursor-pointer"
+          >
+            ↺ Reset
+          </button>
           <select
             aria-label="Graph node color mode"
             value={opts.colorMode || 'sm2'}
             onChange={(e) => setOpts((o) => ({ ...o, colorMode: e.target.value }))}
-            className="input-hud !w-auto !py-1 !px-2 !text-[10px] font-mono !rounded-lg backdrop-blur-md"
+            className="input-hud !w-auto !py-1.5 !px-2 !text-[10px] font-mono !rounded-lg backdrop-blur-md"
           >
             <option value="subject">By Subject</option>
             <option value="sm2">By SM-2 Health</option>
@@ -720,7 +1305,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
           )}
           {highlightSet.size > 0 && (
             <div className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 text-[11px] font-mono text-amber-200 flex items-center gap-2">
-              <span>Herta Focus: "{highlightQuery}" ({highlightSet.size})</span>
+              <span>Focus: "{highlightQuery}" ({highlightSet.size})</span>
               <button type="button" onClick={() => vaultActions.clearGraphHighlight()} className="hover:text-white cursor-pointer">✕</button>
             </div>
           )}
@@ -734,6 +1319,126 @@ export function KnowledgeGraphView({ onOpenModel }) {
         </div>
       </div>
 
+      {/* Inline Save Pathway Popover */}
+      {savingPathway && (
+        <form
+          onSubmit={handleSavePathwaySubmit}
+          className="absolute top-36 sm:top-16 left-3 z-20 glass-strong rounded-xl p-3 w-72 max-w-[calc(100vw-1.5rem)] space-y-2 border border-violet-500/40 shadow-2xl"
+        >
+          <div className="flex items-center justify-between">
+            <span className="hud-label">Save Pathway</span>
+            <button type="button" onClick={() => setSavingPathway(false)} className="text-xs text-slate-400 hover:text-white cursor-pointer">✕</button>
+          </div>
+          <input
+            autoFocus
+            required
+            value={pathwayName}
+            onChange={(e) => setPathwayName(e.target.value)}
+            placeholder="e.g. Energetics & Transport"
+            className="input-hud !py-1.5 text-xs"
+          />
+          <input
+            value={pathwaySubject}
+            onChange={(e) => setPathwaySubject(e.target.value)}
+            placeholder="Subject (optional)"
+            className="input-hud !py-1.5 text-xs"
+          />
+          <div className="text-[10px] font-mono text-slate-400">
+            Includes {selectedIds.length > 0 ? `${selectedIds.length} selected` : `${graphData.nodes.filter((n) => n.type === 'curio').length} visible`} Curios.
+          </div>
+          <button type="submit" className="btn btn-primary w-full !py-1.5 text-xs cursor-pointer">Save Pathway</button>
+        </form>
+      )}
+
+      {/* Inline Wire Synapse Composer Popover */}
+      {wireDraft && wireSrcCurio && wireTgtCurio && (
+        <div
+          data-wire-composer="true"
+          className="fixed md:absolute inset-x-3 bottom-20 md:bottom-auto md:top-16 md:left-1/2 md:-translate-x-1/2 md:w-96 z-30 glass-strong rounded-2xl p-3.5 border border-amber-400/55 shadow-2xl space-y-2.5 animate-in"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="hud-label !text-amber-300">Wire Connection</span>
+            <button type="button" onClick={() => setWireDraft(null)} className="text-xs text-slate-400 hover:text-white cursor-pointer">✕</button>
+          </div>
+          <div className="text-xs font-bold text-white truncate">
+            {wireSrcCurio.title} <span className="text-amber-300">➔</span> {wireTgtCurio.title}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWireDraft((d) => ({ ...d, type: 'intra' }))}
+              className={`btn !py-1 !text-[10px] cursor-pointer ${wireDraft.type === 'intra' ? 'chip-active' : ''}`}
+            >
+              Intra-Chapter
+            </button>
+            <button
+              type="button"
+              onClick={() => setWireDraft((d) => ({ ...d, type: 'synapse' }))}
+              className={`btn !py-1 !text-[10px] cursor-pointer ${wireDraft.type === 'synapse' ? '!border-amber-400/70 !bg-amber-500/20 !text-amber-200 font-bold' : ''}`}
+            >
+              ✦ Cross-Syllabus Synapse
+            </button>
+          </div>
+          <input
+            value={wireDraft.label}
+            onChange={(e) => setWireDraft((d) => ({ ...d, label: e.target.value }))}
+            placeholder="Relation label (e.g. releases ATP for)"
+            className="input-hud !py-1.5 text-xs"
+          />
+          <textarea
+            rows={2}
+            value={wireDraft.mechanism}
+            onChange={(e) => setWireDraft((d) => ({ ...d, mechanism: e.target.value }))}
+            placeholder="Mechanism explanation (optional)"
+            className="input-hud text-xs"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                vaultActions.ensureCurioLink(wireDraft.sourceId, wireDraft.targetId);
+                setWireDraft(null);
+              }}
+              className="btn flex-1 !py-1.5 !text-[11px] cursor-pointer"
+            >
+              Quick Link
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                vaultActions.ensureCurioLink(wireDraft.sourceId, wireDraft.targetId, { silent: true });
+                const saved = synapseActions.upsertSynapse({
+                  id: wireDraft.existingSynapseId || undefined,
+                  source: wireDraft.sourceId,
+                  target: wireDraft.targetId,
+                  type: wireDraft.type,
+                  label: wireDraft.label.trim(),
+                  mechanism: wireDraft.mechanism.trim(),
+                });
+                setWireDraft(null);
+                if (saved) vaultActions.toast(`Linked as ${saved.type === 'synapse' ? 'Synapse' : 'Intra'}.`, 'success');
+              }}
+              className="btn btn-primary flex-1 !py-1.5 !text-[11px] cursor-pointer"
+            >
+              Save Link
+            </button>
+            {wireSrcCurio.linkedIds?.includes(wireTgtCurio.id) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (wireDraft.existingSynapseId) synapseActions.deleteSynapse(wireDraft.existingSynapseId);
+                  vaultActions.removeCurioLink(wireDraft.sourceId, wireDraft.targetId);
+                  setWireDraft(null);
+                }}
+                className="btn btn-danger !py-1.5 !px-2 !text-[11px] cursor-pointer"
+              >
+                Unlink
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Sandbox Temp Node Creator */}
       {sandboxActive && addingTemp && (
         <form
@@ -744,7 +1449,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
             setTempTitle('');
             setAddingTemp(false);
           }}
-          className="absolute top-14 left-3 glass-strong border border-amber-400/50 rounded-xl p-2.5 flex gap-1.5 z-10"
+          className="absolute top-28 sm:top-16 left-3 glass-strong border border-amber-400/50 rounded-xl p-2.5 flex gap-1.5 z-20"
         >
           <input
             autoFocus
@@ -759,7 +1464,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
       {/* Multi-Select Floating Bar */}
       {selectedCurios.length > 0 && (
-        <div className="absolute bottom-12 left-1/2 -translate-x-1/2 glass-strong border border-cyan-400/50 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2 z-10 shadow-xl max-w-[92%]">
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 glass-strong border border-cyan-400/50 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2 z-10 shadow-xl max-w-[92%]">
           <span className="text-[10px] font-mono text-cyan-300 font-bold">
             Selected ({selectedCurios.length}/3):
           </span>
@@ -837,9 +1542,12 @@ export function KnowledgeGraphView({ onOpenModel }) {
         </div>
       )}
 
-      {/* Settings Popover */}
+      {/* Forces / View Settings Popover */}
       {showSettings && (
-        <div className="absolute top-40 sm:top-14 left-3 glass-strong rounded-xl p-3 w-60 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto space-y-2.5 z-20 text-xs font-mono">
+        <div
+          data-forces-popover="true"
+          className="absolute top-44 sm:top-16 left-3 glass-strong rounded-xl p-3 w-64 max-w-[calc(100vw-1.5rem)] max-h-[64dvh] overflow-y-auto space-y-2.5 z-20 text-xs font-mono"
+        >
           {[
             ['showSectors', 'Sector Hubs'], ['showTags', '#Tag Diamonds'], ['showModels', '3D Model Nodes'],
             ['showGhosts', 'Ghost [[Links]]'], ['showOrphans', 'Orphan Nodes'], ['showArrows', 'Wiki Arrows'], ['showLabels', 'Node Labels'],
@@ -849,7 +1557,9 @@ export function KnowledgeGraphView({ onOpenModel }) {
               <input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />
             </label>
           ))}
+
           <div className="pt-2 border-t border-slate-800 space-y-2">
+            <div className="hud-label">Constellation &amp; View</div>
             <label className="flex items-center justify-between text-slate-300 cursor-pointer">
               <span>Compact Constellation Dots</span>
               <input
@@ -859,15 +1569,56 @@ export function KnowledgeGraphView({ onOpenModel }) {
               />
             </label>
             <label className="flex items-center justify-between text-slate-300 cursor-pointer">
-              <span>Gentle Orbit</span>
+              <span>◷ Clock Mode</span>
               <input
                 type="checkbox"
-                checked={opts.gentleOrbit}
-                onChange={(e) => setOpts((o) => ({ ...o, gentleOrbit: e.target.checked }))}
+                checked={viewPrefs.clockMode}
+                onChange={(e) => updateViewPrefs({ clockMode: e.target.checked })}
+              />
+            </label>
+            <label className="flex items-center justify-between text-slate-300 cursor-pointer">
+              <span>Graph Orbit</span>
+              <input
+                type="checkbox"
+                checked={viewPrefs.orbitEnabled}
+                onChange={(e) => updateViewPrefs({ orbitEnabled: e.target.checked })}
+              />
+            </label>
+            <label className="block">
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Orbit Speed</span>
+                <span>{viewPrefs.orbitSpeed.toFixed(5)} rad/ms</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="0.001"
+                step="0.00001"
+                value={viewPrefs.orbitSpeed}
+                onChange={(e) => updateViewPrefs({ orbitSpeed: Number(e.target.value) })}
+                className="w-full"
+              />
+            </label>
+            <label className="flex items-center justify-between text-slate-300 cursor-pointer">
+              <span>Breathing Glow</span>
+              <input
+                type="checkbox"
+                checked={viewPrefs.breathingGlow ?? !isDaylight}
+                onChange={(e) => updateViewPrefs({ breathingGlow: e.target.checked })}
+              />
+            </label>
+            <label className="flex items-center justify-between text-slate-300 cursor-pointer">
+              <span>Right-Click Repel</span>
+              <input
+                type="checkbox"
+                checked={viewPrefs.rightClickRepel}
+                onChange={(e) => updateViewPrefs({ rightClickRepel: e.target.checked })}
               />
             </label>
           </div>
+
           <div className="pt-2 border-t border-slate-800 space-y-2">
+            <div className="hud-label">Physics</div>
             <label className="block">
               <div className="flex justify-between text-[10px] text-slate-400"><span>Repulsion</span><span>{opts.repel}</span></div>
               <input type="range" min="80" max="900" value={opts.repel} onChange={(e) => setOpts((o) => ({ ...o, repel: Number(e.target.value) }))} className="w-full" />
@@ -884,15 +1635,47 @@ export function KnowledgeGraphView({ onOpenModel }) {
         </div>
       )}
 
-      {/* Bottom Stats & Zoom */}
-      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
-        <div data-graph-counter="true" className="px-2.5 py-1 rounded-lg glass text-[10px] font-mono text-slate-300">
-          {graphData.nodes.length} nodes • {graphData.links.length} links
+      {/* Responsive Node & Synapse Inspector Drawer */}
+      <GraphInspectorDrawer
+        selection={inspector}
+        curios={curios}
+        sectors={sectors}
+        allLinks={baseGraphData.links}
+        onClose={() => setInspector(null)}
+        onSelectEdge={(edge) => setInspector({ kind: 'edge', edge })}
+        onJumpToNode={jumpToCurioNode}
+        onSaveSynapse={handleSaveSynapseFromInspector}
+        onRemoveLink={handleRemoveLinkFromInspector}
+        onRepairCurio={(id) => vaultActions.jumpToRepair(id)}
+        onEditCurio={(id) => vaultActions.editCurio(id)}
+        onFocusBubble={(id) => {
+          vaultActions.openLocalGraph(id);
+          vaultActions.toast('Focus Bubble locked (1-hop).', 'info');
+        }}
+      />
+
+      {/* Bottom Stats, Edge Legend & Zoom */}
+      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div
+          data-graph-counter="true"
+          className="px-2.5 py-1 rounded-lg glass text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-2"
+        >
+          <span>{graphData.nodes.length} nodes • {graphData.links.length} edges • {graphData.synapseCount} synapses</span>
+          <span className="hidden sm:inline-flex items-center gap-1.5 pl-2 border-l border-slate-700/70">
+            <span className="inline-flex items-center gap-1">
+              <span className={`w-2.5 h-0.5 rounded ${isDaylight ? 'bg-slate-400' : 'bg-violet-400'}`} />
+              <span>Intra</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className={`w-2.5 h-0.5 rounded ${isDaylight ? 'bg-amber-600' : 'bg-amber-400'}`} />
+              <span>Synapse</span>
+            </span>
+          </span>
         </div>
         <div className="flex items-center gap-1 pointer-events-auto">
           <button type="button" onClick={() => fgRef.current?.zoom((fgRef.current.zoom() || 1) * 1.25, 220)} className="btn !px-2 !py-1 cursor-pointer">+</button>
           <button type="button" onClick={() => fgRef.current?.zoom((fgRef.current.zoom() || 1) * 0.8, 220)} className="btn !px-2 !py-1 cursor-pointer">−</button>
-          <button type="button" onClick={() => fgRef.current?.zoomToFit(400, 40)} className="btn !px-2 !py-1 cursor-pointer">Fit</button>
+          <button type="button" onClick={() => fgRef.current?.zoomToFit(400, viewPrefs.clockMode ? 108 : 48)} className="btn !px-2 !py-1 cursor-pointer">⛶ Fit View</button>
           <button type="button" onClick={() => fgRef.current?.d3ReheatSimulation()} className="btn !px-2 !py-1 cursor-pointer">Reheat</button>
         </div>
       </div>

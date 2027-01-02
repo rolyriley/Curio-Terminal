@@ -1,12 +1,17 @@
 import { getSectorStyle, UNASSIGNED_SECTOR } from '../../lib/constants.js';
 import { getAllWikiLinksForCurio, findCurioByTitle } from '../../lib/wikilinks.js';
+import {
+  normalizeTier,
+  getSynapsePairKey,
+  filterGraphByPathway,
+} from '../../lib/synapseModel.js';
 
 export const idOf = (endpoint) => (typeof endpoint === 'object' && endpoint !== null ? endpoint.id : endpoint);
 
 /**
  * Pure graph builder replicating legacy Obsidian-style semantics plus
- * linked 3D model nodes (`model:<id>`). Preserves cached x/y positions
- * so updating a single Curio does not reset the force layout.
+ * linked 3D model nodes (`model:<id>`), rich multi-subject Synapse edges,
+ * tier/keyword/trap metadata, and saved Pathway / connection-type filtering.
  */
 export function resolveCurioNodeColor(curio, sector, colorMode = 'subject', nowMs = Date.now()) {
   if (curio.isEphemeral) return '#f59e0b';
@@ -33,6 +38,9 @@ export function buildGraphData({
   sectors = [],
   curios = [],
   tempCurios = [],
+  synapses = [],
+  pathway = null,
+  connectionFilter = 'all',
   opts = {},
   localRootId = null,
   localDepth = 1,
@@ -42,6 +50,7 @@ export function buildGraphData({
   const nodesMap = new Map();
   const links = [];
   const edgeKeys = new Set();
+  const synapsePairKeys = new Set();
   const colorMode = opts.colorMode || 'sm2';
 
   const findSector = (sectorId) => sectors.find((s) => s.id === sectorId) || UNASSIGNED_SECTOR;
@@ -61,12 +70,23 @@ export function buildGraphData({
     return entry;
   };
 
-  const addEdge = (source, target, kind, directed = false) => {
+  const addEdge = (source, target, kind, directed = false, extra = {}) => {
     if (!source || !target || source === target) return;
-    const key = directed ? `${source}->${target}:${kind}` : `${[source, target].sort().join('--')}:${kind}`;
+    const pairKey = getSynapsePairKey(source, target);
+    const key = directed ? `${source}->${target}:${kind}` : `${pairKey}:${kind}`;
     if (edgeKeys.has(key)) return;
     edgeKeys.add(key);
-    links.push({ source, target, kind, directed });
+    links.push({
+      id: extra.id || `edge:${key}`,
+      source,
+      target,
+      kind,
+      edgeType: extra.edgeType || 'intra',
+      synapseId: extra.synapseId || null,
+      label: extra.label || '',
+      mechanism: extra.mechanism || '',
+      directed,
+    });
   };
 
   // 1. Curio nodes (+ ephemeral sandbox nodes)
@@ -84,6 +104,12 @@ export function buildGraphData({
       color,
       ringColor: c.isEphemeral ? '#fbbf24' : getSectorStyle(sec.color).dot,
       curioId: c.id,
+      tier: normalizeTier(c.tier),
+      mandatoryKeywords: Array.isArray(c.mandatoryKeywords) ? c.mandatoryKeywords : [],
+      examinerTraps: Array.isArray(c.examinerTraps) ? c.examinerTraps : [],
+      sectorName: sec.name,
+      sectorColor: sec.color,
+      sectorIcon: sec.icon,
       hasModel: Boolean(c.modelRef),
       isEphemeral: Boolean(c.isEphemeral),
     });
@@ -101,6 +127,7 @@ export function buildGraphData({
         label: `${sec.icon} ${sec.name}`,
         color: getSectorStyle(sec.color).dot,
         sectorId: sec.id,
+        tier: 1,
       });
       members.forEach((c) => addEdge(sid, c.id, 'sector', false));
     });
@@ -134,14 +161,34 @@ export function buildGraphData({
     });
   }
 
-  // 5. Explicit links, [[Wiki-Links]], and ghost nodes
+  // 5a. Rich Synapse / Intra metadata edges (emitted first so plain linkedIds never duplicate them)
+  (Array.isArray(synapses) ? synapses : []).forEach((syn) => {
+    if (!syn || !syn.source || !syn.target || syn.source === syn.target) return;
+    if (!nodesMap.has(syn.source) || !nodesMap.has(syn.target)) return;
+    const pairKey = getSynapsePairKey(syn.source, syn.target);
+    if (synapsePairKeys.has(pairKey)) return;
+    synapsePairKeys.add(pairKey);
+    const isSynapse = syn.type === 'synapse';
+    addEdge(syn.source, syn.target, isSynapse ? 'synapse' : 'curio', true, {
+      id: syn.id,
+      edgeType: isSynapse ? 'synapse' : 'intra',
+      synapseId: syn.id,
+      label: syn.label || '',
+      mechanism: syn.mechanism || '',
+    });
+  });
+
+  // 5b. Explicit links, [[Wiki-Links]], and ghost nodes
   curios.forEach((c) => {
     (c.linkedIds || []).forEach((lid) => {
-      if (nodesMap.has(lid)) addEdge(c.id, lid, 'curio', false);
+      if (!nodesMap.has(lid)) return;
+      if (synapsePairKeys.has(getSynapsePairKey(c.id, lid))) return;
+      addEdge(c.id, lid, 'curio', false);
     });
     getAllWikiLinksForCurio(c).forEach((rawTitle) => {
       const existing = findCurioByTitle(curios, rawTitle);
       if (existing && existing.id !== c.id) {
+        if (synapsePairKeys.has(getSynapsePairKey(c.id, existing.id))) return;
         addEdge(c.id, existing.id, 'wiki', true);
       } else if (!existing && opts.showGhosts !== false) {
         const gid = `ghost:${rawTitle.toLowerCase()}`;
@@ -179,13 +226,26 @@ export function buildGraphData({
     }
   }
 
-  const nodes = Array.from(nodesMap.values()).filter((n) => {
+  let nodes = Array.from(nodesMap.values()).filter((n) => {
     if (allowedIds && !allowedIds.has(n.id)) return false;
     if (opts.showOrphans === false && n.degree === 0) return false;
     return true;
   });
   const finalSet = new Set(nodes.map((n) => n.id));
-  const filteredLinks = links.filter((e) => finalSet.has(e.source) && finalSet.has(e.target));
+  let filteredLinks = links.filter((e) => finalSet.has(e.source) && finalSet.has(e.target));
 
-  return { nodes, links: filteredLinks };
+  // 8. Saved Pathway & connection-type filtering
+  if (pathway || (connectionFilter && connectionFilter !== 'all')) {
+    const res = filterGraphByPathway({
+      nodes,
+      links: filteredLinks,
+      pathway,
+      connectionFilter,
+    });
+    nodes = res.nodes;
+    filteredLinks = res.links;
+  }
+
+  const synapseCount = filteredLinks.filter((l) => l.edgeType === 'synapse').length;
+  return { nodes, links: filteredLinks, synapseCount };
 }
