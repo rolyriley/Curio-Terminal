@@ -10,6 +10,7 @@ import { HubView } from '../hub/HubView.jsx';
 import { HologramLabView } from '../lab/HologramLabView.jsx';
 import { TelemetryView } from '../telemetry/TelemetryView.jsx';
 import { AnalyticsView } from '../analytics/AnalyticsView.jsx';
+import { KanbanView } from '../workshop/KanbanView.jsx';
 import { labStore, labActions } from '../../store/labStore.js';
 import { isCurioDue } from '../../lib/sm2.js';
 
@@ -24,6 +25,7 @@ const OPS_TABS = [
   { id: 'repair', label: 'Repair', icon: '⚡' },
   { id: 'forge', label: 'Forge', icon: '+' },
   { id: 'analytics', label: 'Analytics', icon: '📊' },
+  { id: 'kanban', label: 'Kanban', icon: '▦' },
   { id: 'hub', label: 'Hub', icon: '⚙' },
 ];
 
@@ -120,6 +122,7 @@ export function CenterStage() {
         {effectiveTab === 'repair' && <RepairView />}
         {effectiveTab === 'forge' && <ForgeView savedModels={savedModels} />}
         {effectiveTab === 'analytics' && <AnalyticsView />}
+        {effectiveTab === 'kanban' && <KanbanView />}
         {effectiveTab === 'hub' && <HubView />}
       </div>
 

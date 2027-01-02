@@ -9,6 +9,9 @@ import { TelemetryCard } from './TelemetryCard.jsx';
 import { TelemetryReplayBar } from './TelemetryReplayBar.jsx';
 import { ProtocolContractPanel } from './ProtocolContractPanel.jsx';
 import { TrustedMacrosPanel } from './TrustedMacrosPanel.jsx';
+import { UsbSerialPanel } from './UsbSerialPanel.jsx';
+import { MotionGearboxPanel } from './MotionGearboxPanel.jsx';
+import { WorkshopBenchPanel } from './WorkshopBenchPanel.jsx';
 
 const STATUS_STYLE = {
   connected: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300',
@@ -52,6 +55,7 @@ export function TelemetryView() {
   const watchdog = useStore(mqttStore, (s) => s.watchdog);
   const mqttCfg = useStore(settingsStore, (s) => s.mqtt);
 
+  const [subTab, setSubTab] = useState('mqtt'); // 'mqtt' | 'serial' | 'motion' | 'workshop'
   const [newTopic, setNewTopic] = useState('');
   const [cmdTopic, setCmdTopic] = useState('esp32/cmd');
   const [cmdPayload, setCmdPayload] = useState('{"action":"status"}');
@@ -69,7 +73,36 @@ export function TelemetryView() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-4 space-y-4">
+    <div className="h-full overflow-y-auto p-3 sm:p-4 space-y-4">
+      {/* Sub-navigation across Hardware Bench modules */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            ['mqtt', '📡 MQTT Bridge'],
+            ['serial', '🔌 USB Serial'],
+            ['motion', '⚙ Motion & Gearbox'],
+            ['workshop', '🧰 Workshop Bench'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border cursor-pointer ${subTab === id ? 'chip-active' : 'bg-void border-slate-800 text-slate-400 hover:text-white'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => vaultActions.setModal('code-pad')} className="btn !py-1 !text-[11px] cursor-pointer">
+          &lt;/&gt; Code Pad
+        </button>
+      </div>
+
+      {subTab === 'serial' && <UsbSerialPanel />}
+      {subTab === 'motion' && <MotionGearboxPanel />}
+      {subTab === 'workshop' && <WorkshopBenchPanel />}
+      {subTab === 'mqtt' && (
+      <>
       {/* Safety Disclaimer & Profiles + Emergency Kill Switch */}
       <div className={`glass rounded-2xl p-3.5 border space-y-3 ${halted || watchdog.locked ? 'border-rose-500/70 bg-rose-950/25' : 'border-amber-500/35'}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
@@ -390,6 +423,8 @@ export function TelemetryView() {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

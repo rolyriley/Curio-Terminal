@@ -27,6 +27,7 @@ import { PartsBinModal } from './components/modals/PartsBinModal.jsx';
 import { ShowcaseExportModal } from './components/modals/ShowcaseExportModal.jsx';
 import { FormulaDrawerModal } from './components/modals/FormulaDrawerModal.jsx';
 import { CalculatorModal } from './components/modals/CalculatorModal.jsx';
+import { CodeScratchpadModal } from './components/workshop/CodeScratchpadModal.jsx';
 import { ShowcaseViewer } from './components/showcase/ShowcaseViewer.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { settingsStore } from './services/settings.js';
@@ -45,6 +46,8 @@ import { objectivesActions } from './store/objectivesStore.js';
 import { formulaActions } from './store/formulaStore.js';
 import { pastPaperActions } from './store/pastPaperStore.js';
 import { dfmActions } from './store/dfmStore.js';
+import { spoolActions } from './store/spoolStore.js';
+import { kanbanActions } from './store/kanbanStore.js';
 import { hertaActions } from './store/hertaStore.js';
 import { updateSettings } from './services/settings.js';
 
@@ -71,6 +74,8 @@ export default function App() {
     formulaActions.boot();
     pastPaperActions.boot();
     dfmActions.boot();
+    spoolActions.boot();
+    kanbanActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -199,6 +204,7 @@ export default function App() {
         <ShowcaseExportModal />
         <FormulaDrawerModal />
         <CalculatorModal />
+        <CodeScratchpadModal />
         <ExamPaceStrip />
         <GlobalPasteRouter />
         <ToastStack />

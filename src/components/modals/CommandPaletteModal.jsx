@@ -24,6 +24,7 @@ const TAB_COMMANDS = [
   { id: 'tab-repair', group: 'Tabs', icon: '⚡', title: 'Repair', subtitle: 'Active-recall drill terminal', keywords: ['repair', 'drill', 'study', 'flash', 'review', 'tab'], tab: 'repair' },
   { id: 'tab-forge', group: 'Tabs', icon: '+', title: 'Forge', subtitle: 'Create or edit a Curio card', keywords: ['forge', 'new', 'create', 'edit', 'tab'], tab: 'forge' },
   { id: 'tab-analytics', group: 'Tabs', icon: '📊', title: 'Analytics & Past Papers', subtitle: 'Error charts, 16w streak heatmap & syllabus coverage', keywords: ['analytics', 'stats', 'heatmap', 'errors', 'past paper', 'syllabus', 'streak'], tab: 'analytics' },
+  { id: 'tab-kanban', group: 'Tabs', icon: '▦', title: 'Project Kanban', subtitle: 'Backlog / Doing / Done build tracker', keywords: ['kanban', 'board', 'tasks', 'projects', 'backlog'], tab: 'kanban' },
   { id: 'tab-hub', group: 'Tabs', icon: '⚙', title: 'Hub', subtitle: 'Sectors, queue, countdowns & backup', keywords: ['hub', 'sectors', 'queue', 'backup', 'export', 'import', 'tab'], tab: 'hub' },
 ];
 
@@ -386,6 +387,16 @@ export function CommandPaletteModal() {
         keywords: ['calculator', 'calc', 'scientific', 'binary', 'hex', 'logic', 'truth', 'table', 'alt+c'],
         badge: 'ALT+C',
         run: () => vaultActions.setModal('calculator'),
+      },
+      {
+        id: 'act-code-pad',
+        group: 'STEM Tools',
+        icon: '</>',
+        title: 'Open Code Scratchpad (JS / ESP32 C++)',
+        subtitle: 'Multi-tab syntax-highlighted local buffer + Send to Herta',
+        keywords: ['code', 'scratchpad', 'cpp', 'esp32', 'js', 'arduino', 'buffer'],
+        badge: 'DEV',
+        run: () => vaultActions.setModal('code-pad'),
       },
     ];
 
