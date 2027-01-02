@@ -35,8 +35,10 @@ export const vaultStore = createStore({
   focusTick: 0,
   modal: null,
   scratchpadOpen: false,
+  pendingSketchImage: null,
   showcaseMode: false,
   showcaseData: null,
+  deckMode: false,
   confirmDialog: null,
   toasts: [],
 });
@@ -47,10 +49,19 @@ const set = (p) => vaultStore.setState(p);
 const get = () => vaultStore.getState();
 const saveProfile = (profile) => CloudSync.saveProfile(profile);
 
-function toast(message, type = 'info') {
+function toast(message, type = 'info', opts = {}) {
   const id = uid('toast');
-  set((s) => ({ toasts: [...s.toasts.slice(-4), { id, message, type }] }));
-  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3000);
+  const durationMs = Math.max(1500, Number(opts?.durationMs) || 3000);
+  const entry = {
+    id,
+    message,
+    type,
+    ...(opts?.actionLabel && typeof opts?.onAction === 'function'
+      ? { actionLabel: opts.actionLabel, onAction: opts.onAction }
+      : {}),
+  };
+  set((s) => ({ toasts: [...s.toasts.slice(-4), entry] }));
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), durationMs);
 }
 
 function awardXP(amount, reason) {
@@ -98,6 +109,9 @@ export const vaultActions = {
   setModal: (modal) => set({ modal }),
   openShowcase: (data = null) => set({ showcaseMode: true, showcaseData: data || null }),
   exitShowcase: () => set({ showcaseMode: false, showcaseData: null }),
+  openDeck: () => set({ deckMode: true }),
+  exitDeck: () => set({ deckMode: false }),
+  setPendingSketchImage: (dataUrl) => set({ pendingSketchImage: dataUrl || null }),
   setScratchpadOpen: (open) => set((s) => ({ scratchpadOpen: typeof open === 'boolean' ? open : !s.scratchpadOpen })),
   setInspectCurioId: (id) => set({ inspectCurioId: id }),
   setVaultFilter: (patch) => set(patch),

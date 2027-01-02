@@ -10,6 +10,8 @@ import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { memoryActions } from '../../store/memoryStore.js';
 import { sandboxStore } from '../../store/sandboxStore.js';
 import { inventoryStore } from '../../store/inventoryStore.js';
+import { settingsStore } from '../settings.js';
+import { getCalendarStatus, listEvents as listCalendarEventsRest, validateCalendarProposal } from '../googleCalendar.js';
 import { INVENTORY_CATEGORIES, queryInventory } from '../inventory/inventoryModel.js';
 import { getActiveUiCurio, lookupCurio, queryCurios, resolveCurioStatusUpdate } from './curioQuery.js';
 
@@ -189,6 +191,47 @@ export const HERTA_INTERACTION_TOOLS = [
         reason: { type: 'string', description: 'Concise engineering justification for why the operator should confirm or abort.' },
       },
       required: ['topic', 'payload', 'reason'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'list_calendar_events',
+    description: 'List upcoming Google Calendar events from the primary calendar (read-only, recurring events expanded).',
+    parameters: {
+      type: 'object',
+      properties: {
+        timeMin: { type: 'string', description: 'Optional ISO 8601 lower bound timestamp.' },
+        timeMax: { type: 'string', description: 'Optional ISO 8601 upper bound timestamp.' },
+        query: { type: 'string', description: 'Optional free-text filter.' },
+      },
+    },
+  },
+  {
+    type: 'function',
+    name: 'propose_calendar_event',
+    description: 'Draft a Google Calendar event confirmation card for the operator to review. NEVER writes directly to Google Calendar.',
+    parameters: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', description: 'Event title.' },
+        start: { type: 'string', description: 'Start ISO 8601 timestamp.' },
+        end: { type: 'string', description: 'End ISO 8601 timestamp (must be after start).' },
+        description: { type: 'string', description: 'Optional event notes.' },
+        location: { type: 'string', description: 'Optional event location.' },
+      },
+      required: ['summary', 'start', 'end'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'run_trusted_macro',
+    description: 'Execute a pre-authorized, exact-match macro ID from the operator\'s local Trusted Macros allowlist (e.g. HOME, PARK, ZERO_JOINTS, SPIDER_STAND). Unknown IDs always fall back to manual [CONFIRM / ABORT].',
+    parameters: {
+      type: 'object',
+      properties: {
+        macroId: { type: 'string', description: 'Exact macro ID from the local Trusted Macros allowlist.' },
+      },
+      required: ['macroId'],
     },
   },
 ];
@@ -393,6 +436,62 @@ export async function executeHertaTool(call, bridges = {}) {
         message: 'Hardware Safety Gate opened for manual [CONFIRM / ABORT]. Do NOT assume the command was transmitted.',
       },
     };
+  }
+
+  if (name === 'list_calendar_events') {
+    const fn = typeof bridges.listCalendarEvents === 'function' ? bridges.listCalendarEvents : listCalendarEventsRest;
+    const res = await fn({
+      timeMin: args.timeMin,
+      timeMax: args.timeMax,
+      query: args.query,
+    });
+    return { response: res };
+  }
+
+  if (name === 'propose_calendar_event') {
+    const sandboxActive = Boolean(sandboxStore.getState().active);
+    const calStatus = typeof bridges.getCalendarStatus === 'function' ? bridges.getCalendarStatus() : getCalendarStatus();
+    const settingReadOnly = Boolean(settingsStore.getState()?.calendar?.readOnly);
+    const check = validateCalendarProposal({
+      summary: args.summary,
+      start: args.start,
+      end: args.end,
+      description: args.description,
+      location: args.location,
+      readOnly: settingReadOnly || Boolean(calStatus?.readOnly),
+      sandboxActive,
+    });
+    if (!check.ok) {
+      return { response: { ok: false, status: check.status, error: check.error } };
+    }
+    const proposal = {
+      id: `cal_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      ...check.proposal,
+    };
+    return {
+      response: {
+        ok: true,
+        status: 'PENDING_USER_CONFIRMATION',
+        proposal,
+        message: 'Calendar confirmation card rendered. Event has NOT been created yet — operator must click [Confirm & Add].',
+      },
+    };
+  }
+
+  if (name === 'run_trusted_macro') {
+    const macroId = String(args.macroId || '').trim();
+    if (!macroId) return { response: { ok: false, error: 'macroId is required.' } };
+    if (typeof bridges.runTrustedMacro !== 'function') {
+      return {
+        response: {
+          ok: false,
+          status: 'BRIDGE_UNAVAILABLE',
+          error: 'Hardware Telemetry bridge is not active yet.',
+        },
+      };
+    }
+    const res = await bridges.runTrustedMacro(macroId);
+    return { response: res };
   }
 
   return { response: { ok: false, error: `Unknown tool: ${name}` } };

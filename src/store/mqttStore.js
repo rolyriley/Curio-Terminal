@@ -27,6 +27,8 @@ import {
   DEFAULT_PROTOCOL_CONTRACT,
   validatePayloadAgainstContract,
 } from '../lib/protocolContract.js';
+import { evaluateTrustedMacroExecution } from '../lib/trustedMacros.js';
+import { macroStore } from './macroStore.js';
 
 const MAX_LOG = 80;
 const MAX_HISTORY = 40;
@@ -41,6 +43,7 @@ export const mqttStore = createStore({
   telemetryByTopic: {},
   messageLog: [],
   pendingPublish: null,
+  pendingGraceMacro: null,
   publishHistory: [],
   demoStreaming: false,
   isRecording: false,
@@ -61,6 +64,7 @@ const get = () => mqttStore.getState();
 let demoTimer = null;
 let demoTick = 0;
 let watchdogTimer = null;
+let graceTimer = null;
 let recordedRows = [];
 
 function clearDemoTimer() {
@@ -262,9 +266,14 @@ export const mqttActions = {
   },
 
   triggerEmergencyHalt(reason = 'Operator HALT') {
+    if (graceTimer) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+    }
     const wasConnected = get().status === 'connected';
     set({
       pendingPublish: null,
+      pendingGraceMacro: null,
       halted: true,
       haltReason: String(reason || 'Operator HALT'),
       armed: false,
@@ -514,6 +523,138 @@ export const mqttActions = {
     vaultActions.toast(`Aborted command to ${pending.topic}`, 'info');
   },
 
+  cancelPendingGraceMacro() {
+    const pending = get().pendingGraceMacro;
+    if (graceTimer) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+    }
+    if (!pending) return false;
+    set({ pendingGraceMacro: null });
+    appendAudit({
+      topic: pending.topic,
+      payload: pending.payload,
+      reason: `Trusted macro ${pending.macroId} canceled during 1.2s grace window.`,
+      source: 'trusted_macro',
+      outcome: 'ABORTED',
+    });
+    vaultActions.toast(`Canceled macro ${pending.macroId}.`, 'info');
+    return true;
+  },
+
+  executeTrustedMacro(macroId) {
+    const cur = get();
+    const allowlist = macroStore.getState().macros;
+    const verdict = evaluateTrustedMacroExecution({
+      macroId,
+      allowlist,
+      safetyProfileId: cur.safetyProfile,
+      watchdogState: cur.watchdog,
+      halted: cur.halted,
+    });
+
+    if (verdict.fallbackToGate) {
+      mqttActions.proposePublish({
+        topic: 'esp32/cmd/macro',
+        payload: JSON.stringify({ action: 'macro', macroId: String(macroId || '').trim() }),
+        reason: verdict.reason,
+        source: 'herta',
+      });
+      return {
+        ok: true,
+        status: 'PENDING_USER_CONFIRMATION',
+        message: verdict.reason,
+      };
+    }
+
+    if (verdict.blocked) {
+      appendAudit({
+        topic: verdict.topic || 'esp32/cmd/macro',
+        payload: verdict.payload || JSON.stringify({ macroId }),
+        reason: verdict.reason,
+        source: 'trusted_macro',
+        outcome: 'BLOCKED',
+      });
+      playSFX('alert');
+      vaultActions.toast(verdict.reason, 'error');
+      return { ok: false, status: 'BLOCKED', error: verdict.reason };
+    }
+
+    if (graceTimer) clearTimeout(graceTimer);
+    const pending = {
+      id: uid('mac'),
+      macroId: verdict.macro.id,
+      label: verdict.macro.label,
+      rig: verdict.macro.rig,
+      topic: verdict.topic,
+      payload: verdict.payload,
+      expiresAt: Date.now() + verdict.graceMs,
+      graceMs: verdict.graceMs,
+    };
+    set({ pendingGraceMacro: pending });
+
+    graceTimer = setTimeout(async () => {
+      graceTimer = null;
+      const latest = get();
+      if (!latest.pendingGraceMacro || latest.pendingGraceMacro.id !== pending.id) return;
+      if (latest.halted || latest.watchdog.locked || (latest.safetyProfile !== 'bench' && latest.safetyProfile !== 'full_rig')) {
+        set({ pendingGraceMacro: null });
+        appendAudit({
+          topic: pending.topic,
+          payload: pending.payload,
+          reason: 'Safety state changed during grace window — macro aborted.',
+          source: 'trusted_macro',
+          outcome: 'BLOCKED',
+        });
+        vaultActions.toast(`Macro ${pending.macroId} blocked: safety state changed.`, 'error');
+        return;
+      }
+      if (latest.status !== 'connected') {
+        set({ pendingGraceMacro: null });
+        appendAudit({
+          topic: pending.topic,
+          payload: pending.payload,
+          reason: 'Broker offline after grace window.',
+          source: 'trusted_macro',
+          outcome: 'FAILED',
+        });
+        vaultActions.toast(`Macro ${pending.macroId} skipped: MQTT broker disconnected.`, 'warn');
+        return;
+      }
+      try {
+        await publishApprovedMessage(pending.topic, pending.payload);
+        set({ pendingGraceMacro: null });
+        appendAudit({
+          topic: pending.topic,
+          payload: pending.payload,
+          reason: `Trusted macro ${pending.macroId} (${pending.rig}) executed after 1.2s grace.`,
+          source: 'trusted_macro',
+          outcome: 'TRUSTED_MACRO_EXECUTED',
+        });
+        playSFX('click');
+        vaultActions.toast(`Executed ${pending.macroId} → ${pending.topic}`, 'success');
+      } catch (err) {
+        set({ pendingGraceMacro: null });
+        appendAudit({
+          topic: pending.topic,
+          payload: pending.payload,
+          reason: err?.message || 'Publish failed',
+          source: 'trusted_macro',
+          outcome: 'FAILED',
+        });
+        vaultActions.toast(`Macro ${pending.macroId} failed: ${err?.message}`, 'error');
+      }
+    }, verdict.graceMs);
+
+    return {
+      ok: true,
+      status: 'GRACE_PERIOD_STARTED',
+      macroId: verdict.macro.id,
+      graceMs: verdict.graceMs,
+      message: `Running ${verdict.macro.id} in 1.2s (cancelable via toast or Shift+Esc).`,
+    };
+  },
+
   getTelemetrySummary() {
     const s = get();
     const topics = Object.values(s.telemetryByTopic).slice(0, 10);
@@ -527,5 +668,6 @@ export const mqttActions = {
 
 hertaActions.registerBridges({
   proposeMqttPublish: (proposal) => mqttActions.proposePublish(proposal),
+  runTrustedMacro: (macroId) => mqttActions.executeTrustedMacro(macroId),
   getMqttSummary: () => mqttActions.getTelemetrySummary(),
 });

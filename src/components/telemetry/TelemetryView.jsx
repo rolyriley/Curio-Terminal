@@ -8,6 +8,7 @@ import { HARDWARE_ESTOP_DISCLAIMER, SAFETY_PROFILES } from '../../lib/hardwareSa
 import { TelemetryCard } from './TelemetryCard.jsx';
 import { TelemetryReplayBar } from './TelemetryReplayBar.jsx';
 import { ProtocolContractPanel } from './ProtocolContractPanel.jsx';
+import { TrustedMacrosPanel } from './TrustedMacrosPanel.jsx';
 
 const STATUS_STYLE = {
   connected: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300',
@@ -316,6 +317,9 @@ export function TelemetryView() {
 
       {/* ESP32 <-> Web Protocol Contract Generator */}
       <ProtocolContractPanel />
+
+      {/* Trusted Macros Allowlist (localStorage only) */}
+      <TrustedMacrosPanel />
 
       {/* Bottom Split: Command Proposer + Audit/Stream */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

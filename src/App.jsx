@@ -36,7 +36,9 @@ import { memoryActions } from './store/memoryStore.js';
 import { inboxActions } from './store/inboxStore.js';
 import { diffActions } from './store/diffStore.js';
 import { inventoryActions } from './store/inventoryStore.js';
+import { focusActions } from './store/focusStore.js';
 import { hertaActions } from './store/hertaStore.js';
+import { updateSettings } from './services/settings.js';
 
 export default function App() {
   const sandboxActive = useStore(sandboxStore, (s) => s.active);
@@ -55,6 +57,7 @@ export default function App() {
     inboxActions.boot();
     diffActions.boot();
     inventoryActions.boot();
+    focusActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -74,10 +77,25 @@ export default function App() {
         vaultActions.setModal(cur === 'scratch-inbox' ? null : 'scratch-inbox');
         return;
       }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'Space') {
+        const el = document.activeElement;
+        const tag = el?.tagName;
+        const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el?.isContentEditable);
+        if (!inInput) {
+          e.preventDefault();
+          updateSettings({ ui: { dockOpen: true } });
+          setTimeout(() => window.dispatchEvent(new CustomEvent('curio:ptt-toggle')), 20);
+          return;
+        }
+      }
       if (e.key === 'Escape') {
         if (e.shiftKey) {
           e.preventDefault();
           mqttActions.triggerEmergencyHalt('Shift+Esc global kill switch');
+          return;
+        }
+        if (mqttStore.getState().pendingGraceMacro) {
+          mqttActions.cancelPendingGraceMacro();
           return;
         }
         if (mqttStore.getState().pendingPublish) {

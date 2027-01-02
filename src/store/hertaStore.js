@@ -17,6 +17,8 @@ import {
 } from '../services/settings.js';
 import { buildHertaSystemPrompt } from '../services/herta/persona.js';
 import { getActiveUiCurio } from '../services/herta/curioQuery.js';
+import { getCalendarStatus } from '../services/googleCalendar.js';
+import { macroStore } from './macroStore.js';
 import { runHertaTurn } from '../services/llmAdapter.js';
 import { chatStorage } from '../services/herta/chatStorage.js';
 import {
@@ -437,6 +439,9 @@ export const hertaActions = {
       autoLearnEnabled: isSandbox ? false : ms.autoLearnEnabled,
       breakMyModel: effectiveBreakMyModel,
       sandboxActive: isSandbox,
+      actionFirst: Boolean(settings.herta?.actionFirst),
+      calendarStatus: getCalendarStatus(),
+      trustedMacros: macroStore.getState().macros,
     });
 
     const tokenBreakdown = estimateDetailedTokenBreakdown({

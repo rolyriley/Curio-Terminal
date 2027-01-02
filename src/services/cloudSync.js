@@ -27,6 +27,24 @@ import { normalizeInboxItem, toFirestoreInboxItem, sortInboxItems } from './inbo
 import { normalizeConceptDiff, toFirestoreConceptDiff, sortConceptDiffs } from './diff/diffModel.js';
 import { normalizeInventoryItem, toFirestoreInventoryItem, sortInventoryItems } from './inventory/inventoryModel.js';
 import { offlineQueue, isLikelyNetworkError } from './offlineQueue.js';
+import { stripBase64ImagesForStorage } from '../lib/imageAttach.js';
+
+const SENSITIVE_FIELD_RE = /(api[_-]?key|password|secret|access[_-]?token)/i;
+
+export function stripSensitiveAndBase64(val) {
+  if (val === null || val === undefined) return val;
+  if (typeof val === 'string') return stripBase64ImagesForStorage(val);
+  if (Array.isArray(val)) return val.map(stripSensitiveAndBase64);
+  if (typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (SENSITIVE_FIELD_RE.test(k) || typeof v === 'function' || v === undefined) continue;
+      out[k] = stripSensitiveAndBase64(v);
+    }
+    return out;
+  }
+  return val;
+}
 
 let fbAuth = null;
 let fbDb = null;
@@ -306,6 +324,59 @@ export const CloudSync = {
 
   deleteInventoryItem: safeQueued('Delete inventory item', 'inventory', 'delete', (id) => id, () => null, (id) => id && deleteDoc(userDoc('inventory', id))),
 
+  getAuthInstance: () => fbAuth,
+  getDbInstance: () => fbDb,
+
+  listenUserCollection(name, onData, { normalize = (x) => x, sort = null } = {}) {
+    if (!ready() || !name) return () => {};
+    return onSnapshot(
+      userCol(name),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalize({ ...d.data(), id: d.id }))
+          .filter((it) => it && it.id);
+        if (typeof sort === 'function') items.sort(sort);
+        onData(items);
+      },
+      (err) => console.error(`${name} sync error:`, err),
+    );
+  },
+
+  saveUserDoc: async (col, id, data) => {
+    if (!ready() || !col || !id || !data) return;
+    const clean = stripSensitiveAndBase64(data);
+    if (isBrowserOffline()) {
+      await offlineQueue.enqueue({ op: 'save', entity: String(col), entityId: String(id), payload: clean });
+      return;
+    }
+    try {
+      await setDoc(userDoc(col, id), clean);
+    } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await offlineQueue.enqueue({ op: 'save', entity: String(col), entityId: String(id), payload: clean });
+      } else {
+        console.error(`Save ${col} failed:`, err);
+      }
+    }
+  },
+
+  deleteUserDoc: async (col, id) => {
+    if (!ready() || !col || !id) return;
+    if (isBrowserOffline()) {
+      await offlineQueue.enqueue({ op: 'delete', entity: String(col), entityId: String(id), payload: null });
+      return;
+    }
+    try {
+      await deleteDoc(userDoc(col, id));
+    } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await offlineQueue.enqueue({ op: 'delete', entity: String(col), entityId: String(id), payload: null });
+      } else {
+        console.error(`Delete ${col} failed:`, err);
+      }
+    }
+  },
+
   wipeAllData: safe('Wipe cloud data', () => Promise.all([
     clearCollection('sectors'), clearCollection('curios'), clearCollection('queue'), clearCollection('countdowns'),
     setDoc(userDoc('meta', 'profile'), { ...DEFAULT_PROFILE }),
@@ -361,7 +432,11 @@ function setupOfflineReplay() {
     if (!ready()) throw new Error('Cloud auth not ready');
     const { op, entity, entityId, payload } = mutation || {};
     if (op === 'delete') {
-      await deleteDoc(userDoc(entity, entityId));
+      if (entity === '__generic__' && payload?.__col) {
+        await deleteDoc(userDoc(payload.__col, entityId));
+      } else {
+        await deleteDoc(userDoc(entity, entityId));
+      }
       return;
     }
     if (entity === 'sectors') await setDoc(userDoc('sectors', entityId), toFirestoreSector(payload));
@@ -381,6 +456,8 @@ function setupOfflineReplay() {
       await setDoc(userDoc('conceptDiffs', entityId), toFirestoreConceptDiff(payload));
     } else if (entity === 'inventory' && payload) {
       await setDoc(userDoc('inventory', entityId), toFirestoreInventoryItem(payload));
+    } else if (entity && entity !== '__generic__' && payload) {
+      await setDoc(userDoc(entity, entityId), stripSensitiveAndBase64(payload));
     }
   });
 

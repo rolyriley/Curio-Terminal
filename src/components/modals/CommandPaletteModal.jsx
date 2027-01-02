@@ -14,6 +14,7 @@ import {
 } from '../../services/settings.js';
 import { rankCommands } from '../../lib/fuzzySearch.js';
 import { UNASSIGNED_SECTOR } from '../../lib/constants.js';
+import { connectGoogleCalendar, disconnectGoogleCalendar, gcalStore } from '../../services/googleCalendar.js';
 
 const TAB_COMMANDS = [
   { id: 'tab-graph', group: 'Tabs', icon: '🕸', title: 'Knowledge Graph', subtitle: 'Interactive node map', keywords: ['graph', 'nodes', 'network', 'tab', 'switch'], tab: 'graph' },
@@ -77,6 +78,49 @@ export function CommandPaletteModal() {
             next.localLab.enabled ? `Local Lab Mode ON → ${next.localLab.llmModel}` : 'Local Lab Mode OFF — restored cloud endpoints.',
             next.localLab.enabled ? 'success' : 'info',
           );
+        }),
+      },
+      {
+        id: 'act-gcal-connect',
+        group: 'Calendar',
+        icon: '📅',
+        title: 'Connect / Reconnect Google Calendar',
+        subtitle: 'On-demand OAuth scope upgrade (stored in sessionStorage only)',
+        keywords: ['google', 'calendar', 'oauth', 'connect', 'schedule', 'timetable'],
+        badge: 'GCAL',
+        run: closeAnd(async () => {
+          try {
+            await connectGoogleCalendar({ readOnly: Boolean(settings.calendar?.readOnly) });
+            vaultActions.toast('Google Calendar connected.', 'success');
+          } catch (err) {
+            vaultActions.toast(err?.message || 'Google Calendar connect failed.', 'error');
+          }
+        }),
+      },
+      {
+        id: 'act-gcal-check',
+        group: 'Calendar',
+        icon: '🗓',
+        title: 'Check Calendar Schedule (Herta)',
+        subtitle: 'Ask Herta to read today and tomorrow events',
+        keywords: ['check', 'schedule', 'calendar', 'events', 'agenda', 'timetable'],
+        badge: 'AI',
+        run: closeAnd(() => {
+          updateSettings({ ui: { dockOpen: true } });
+          hertaActions.sendMessage('Check my Google Calendar events for today and tomorrow and suggest focused study blocks.');
+        }),
+      },
+      {
+        id: 'act-gcal-disconnect',
+        group: 'Calendar',
+        icon: '🔌',
+        title: 'Disconnect Google Calendar',
+        subtitle: 'Clear OAuth access token from sessionStorage',
+        keywords: ['disconnect', 'logout', 'calendar', 'token', 'clear'],
+        badge: 'GCAL',
+        run: closeAnd(() => {
+          disconnectGoogleCalendar();
+          vaultActions.toast('Google Calendar disconnected.', 'info');
         }),
       },
       {

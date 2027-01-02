@@ -35,6 +35,7 @@ const EXAMINER_AUDIT_PROMPT = [
 ].join('\n');
 
 const QUICK_CHIPS = [
+  { label: '📅 Check Schedule', prompt: 'Check my Google Calendar events for today and tomorrow, summarize what is coming up, and suggest study blocks.', send: true },
   { label: '📝 Examiner Audit', prompt: EXAMINER_AUDIT_PROMPT, send: true, requiresImages: true },
   { label: '🔍 Audit Curios', prompt: 'Read my Curios and check their factual accuracy, formulas, and traps from first principles.', send: true },
   { label: '⚡ Forge Curio', prompt: 'Help me forge a concise first-principles Curio about: ', send: false },
@@ -124,6 +125,13 @@ export function HertaDock() {
   const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
   const voiceBaseDraftRef = useRef('');
+  const voiceAutoSendTimerRef = useRef(null);
+  const latestDraftRef = useRef('');
+  latestDraftRef.current = draft;
+  const voiceAutoSend = Boolean(settings.herta?.voiceAutoSend);
+  const actionFirst = Boolean(settings.herta?.actionFirst);
+  const voiceAutoSendRef = useRef(voiceAutoSend);
+  voiceAutoSendRef.current = voiceAutoSend;
   const attachmentsCountRef = useRef(0);
   attachmentsCountRef.current = attachments.length;
 
@@ -133,11 +141,16 @@ export function HertaDock() {
   }, [messages]);
 
   useEffect(() => () => {
+    if (voiceAutoSendTimerRef.current) clearTimeout(voiceAutoSendTimerRef.current);
     try { recognitionRef.current?.abort(); } catch { /* noop */ }
     recognitionRef.current = null;
   }, []);
 
   const stopVoiceInput = () => {
+    if (voiceAutoSendTimerRef.current) {
+      clearTimeout(voiceAutoSendTimerRef.current);
+      voiceAutoSendTimerRef.current = null;
+    }
     if (recognitionRef.current) {
       try { recognitionRef.current.stop(); } catch { /* noop */ }
       recognitionRef.current = null;
@@ -151,13 +164,13 @@ export function HertaDock() {
       return;
     }
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) return;
+    if (!Ctor) return vaultActions.toast('Speech recognition is not supported in this browser.', 'warn');
     try {
       const rec = new Ctor();
       rec.continuous = true;
       rec.interimResults = true;
       rec.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
-      voiceBaseDraftRef.current = draft.trim();
+      voiceBaseDraftRef.current = latestDraftRef.current.trim();
       rec.onresult = (event) => {
         let transcript = '';
         for (let i = 0; i < event.results.length; i += 1) {
@@ -165,7 +178,26 @@ export function HertaDock() {
         }
         const spoken = transcript.trim();
         const base = voiceBaseDraftRef.current;
-        setDraft(base ? `${base}${spoken ? ` ${spoken}` : ''}` : spoken);
+        const nextText = base ? `${base}${spoken ? ` ${spoken}` : ''}` : spoken;
+        setDraft(nextText);
+        if (voiceAutoSendRef.current && nextText.trim()) {
+          if (voiceAutoSendTimerRef.current) clearTimeout(voiceAutoSendTimerRef.current);
+          voiceAutoSendTimerRef.current = setTimeout(() => {
+            voiceAutoSendTimerRef.current = null;
+            if (recognitionRef.current) {
+              try { recognitionRef.current.stop(); } catch { /* noop */ }
+              recognitionRef.current = null;
+            }
+            setListening(false);
+            const toSend = latestDraftRef.current.trim();
+            if (toSend && !hertaStore.getState().isStreaming) {
+              const imgs = hertaStore.getState().stagedAttachments;
+              setDraft('');
+              if (imgs.length > 0) hertaActions.clearStagedAttachments();
+              hertaActions.sendMessage(toSend, imgs.length > 0 ? { images: imgs } : undefined);
+            }
+          }, 1500);
+        }
       };
       rec.onerror = (event) => {
         const err = event?.error;
@@ -174,6 +206,7 @@ export function HertaDock() {
         } else if (err && err !== 'aborted' && err !== 'no-speech') {
           vaultActions.toast(`Voice input error: ${err}`, 'warn');
         }
+        if (voiceAutoSendTimerRef.current) clearTimeout(voiceAutoSendTimerRef.current);
         setListening(false);
         recognitionRef.current = null;
       };
@@ -190,6 +223,13 @@ export function HertaDock() {
       vaultActions.toast(err?.message || 'Could not start voice recognition.', 'warn');
     }
   };
+
+  useEffect(() => {
+    const onPtt = () => toggleVoiceInput();
+    window.addEventListener('curio:ptt-toggle', onPtt);
+    return () => window.removeEventListener('curio:ptt-toggle', onPtt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listening]);
 
   const addImageFiles = async (fileList) => {
     const files = Array.from(fileList || []).filter(Boolean);
@@ -736,6 +776,34 @@ export function HertaDock() {
           >
             🧪 Break My Model{breakMyModel ? ' ON' : ''}
           </button>
+          <button
+            type="button"
+            onClick={() => updateSettings({ herta: { actionFirst: !actionFirst } })}
+            aria-pressed={actionFirst}
+            title="Action-First replies: tight 1–2 line confirmations for imperative tool commands"
+            className={`px-2 py-1 rounded-lg border text-[10px] font-mono transition-colors cursor-pointer ${
+              actionFirst
+                ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-100'
+                : 'bg-abyss border-violet-500/25 hover:border-cyan-400/55 text-slate-300 hover:text-cyan-200'
+            }`}
+          >
+            ⚡ Action-First{actionFirst ? ' ON' : ''}
+          </button>
+          {speechSupported && (
+            <button
+              type="button"
+              onClick={() => updateSettings({ herta: { voiceAutoSend: !voiceAutoSend } })}
+              aria-pressed={voiceAutoSend}
+              title="Auto-Send after ~1.5s of voice silence (Alt+Space push-to-talk)"
+              className={`px-2 py-1 rounded-lg border text-[10px] font-mono transition-colors cursor-pointer ${
+                voiceAutoSend
+                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100'
+                  : 'bg-abyss border-slate-700 text-slate-400 hover:text-emerald-200'
+              }`}
+            >
+              🎙 Auto-Send{voiceAutoSend ? ' ON' : ''}
+            </button>
+          )}
           {QUICK_CHIPS.map((c) => (
             <button
               key={c.label}

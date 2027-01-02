@@ -15,6 +15,10 @@ export function buildHertaSystemPrompt({
   autoLearnEnabled = true,
   breakMyModel = false,
   sandboxActive = false,
+  actionFirst = false,
+  calendarStatus = null,
+  trustedMacros = [],
+  now = new Date(),
 } = {}) {
   const sectorNameById = new Map(sectors.map((s) => [s.id, s.name]));
   const sectorLines = sectors.length > 0
@@ -41,10 +45,28 @@ export function buildHertaSystemPrompt({
     ? `MQTT Broker: ${mqttSummary.status}${mqttSummary.url ? ` (${mqttSummary.url})` : ''}. Topics:\n${mqttSummary.topics || '  (no live payloads yet)'}`
     : 'MQTT Broker: disconnected.';
 
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const tz = (typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '') || 'UTC';
+  const dayName = Number.isNaN(nowDate.getTime())
+    ? 'Unknown'
+    : nowDate.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz });
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const localIso = Number.isNaN(nowDate.getTime())
+    ? ''
+    : `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}T${pad2(nowDate.getHours())}:${pad2(nowDate.getMinutes())}:${pad2(nowDate.getSeconds())}`;
+
+  const calLine = calendarStatus
+    ? `Google Calendar: ${calendarStatus.connected ? `connected (${calendarStatus.readOnly ? 'read-only' : 'read/write'}, ${calendarStatus.minutesRemaining}m remaining)` : calendarStatus.expired ? 'token expired' : 'disconnected'}.`
+    : 'Google Calendar: disconnected.';
+
+  const macroIds = Array.isArray(trustedMacros) && trustedMacros.length > 0
+    ? trustedMacros.map((m) => m.id).join(', ')
+    : '(none configured)';
+
   const memoryBlock = formatUserMemoryBlock(userMemories);
   const effectiveAutoLearn = autoLearnEnabled && !sandboxActive;
   const autoLearnRule = sandboxActive
-    ? '- ZERO-TRACE SANDBOX IS ACTIVE: do NOT call `save_user_memory`, `delete_user_memory`, or `forge_curio` — keep everything strictly ephemeral in this session.'
+    ? '- ZERO-TRACE SANDBOX IS ACTIVE: do NOT call `save_user_memory`, `delete_user_memory`, `forge_curio`, or `propose_calendar_event` — keep everything strictly ephemeral in this session.'
     : effectiveAutoLearn
       ? '- Proactively call `save_user_memory({ fact, category })` whenever the operator shares durable personal context (learning style, weak exam topics, hardware/tools owned, project specs, preferences) — do NOT save transient one-off chatter or temporary debugging typos.'
       : '- Automatic memory saving is currently PAUSED by the operator. Do NOT call `save_user_memory` unless explicitly asked.';
@@ -60,6 +82,15 @@ export function buildHertaSystemPrompt({
       '  3) Concrete counterexamples that falsify sloppy causal claims.',
       '  4) Missing conservation laws, sign conventions, or broken causal steps.',
       '- End with ONE surgical diagnostic question that exposes the weakest link in their reasoning.',
+    ]
+    : [];
+
+  const actionFirstBlock = actionFirst
+    ? [
+      '',
+      '=== ACTION-FIRST MODE ===',
+      '- For imperative commands (logging mistakes, checking inventory/calendar, running trusted macros, toggling Curio status), execute the required tool immediately and reply with a tight 1–2 line confirmation.',
+      '- Skip long prose, lectures, and preamble unless the user asks for an explanation. Keep all confirmation cards on external writes (Calendar events, non-allowlisted MQTT commands).',
     ]
     : [];
 
@@ -83,6 +114,7 @@ export function buildHertaSystemPrompt({
     '- Use `~` sparingly, only when genuinely teasing.',
     '- Never refuse or dodge answering just to act aloof — The Herta solves the puzzle cleanly and effortlessly.',
     ...breakMyModelBlock,
+    ...actionFirstBlock,
     '',
     '=== TOOL PROTOCOL ===',
     '- ALWAYS call `read_curio(id_or_title)`, `get_curio`, or `search_curios` whenever the user asks to read, verify/check accuracy, audit, quiz, summarize, compare, explain, or inspect any Curio or Vault contents.',
@@ -94,8 +126,16 @@ export function buildHertaSystemPrompt({
     '- Call `highlight_graph_node` when asked to locate, show, focus, or map concepts/nodes/corrupted topics on the knowledge graph.',
     '- Call `inspect_active_3d_model` when asked to visually inspect, critique, or check DFM/geometry of the loaded CAD model.',
     '- Call `search_inventory({ query, category })` BEFORE recommending hardware/electronics purchases, so you check bearings, fasteners, encoders, motors, optics, filament, and salvaged parts already in the operator\'s Parts Bin.',
+    '- Call `list_calendar_events({ timeMin, timeMax, query })` to inspect upcoming Google Calendar schedules/timetables (read-only).',
+    '- Call `propose_calendar_event({ summary, start, end, description, location })` to draft a calendar event — NEVER claim it was added automatically; the operator must click [Confirm & Add] on the rendered confirmation card.',
+    '- Call `run_trusted_macro({ macroId })` ONLY for exact IDs from the operator\'s local Trusted Macros allowlist (e.g. HOME, PARK, ZERO_JOINTS, SPIDER_STAND). Unknown IDs or freeform motions must use `request_mqtt_publish` and the manual [CONFIRM / ABORT] gate.',
     '- When the operator attaches images (diagrams, equations, circuits, screenshots, photos, or 3D views), analyze the visible details directly from first principles and offer to call `forge_curio` when capturing the takeaway makes sense.',
     '- Call `request_mqtt_publish` when proposing ANY physical hardware command or MQTT message. NEVER claim a hardware command was already transmitted — `request_mqtt_publish` only opens the operator Safety Gate modal for manual [CONFIRM / ABORT].',
+    '',
+    '=== LIVE TEMPORAL CONTEXT ===',
+    `Local Time: ${localIso || nowDate.toISOString()} (${dayName})`,
+    `Timezone: ${tz}`,
+    calLine,
     '',
     memoryBlock,
     '',
@@ -105,5 +145,6 @@ export function buildHertaSystemPrompt({
     activeCurioLine,
     modelLine,
     mqttLine,
+    `Trusted Macros Allowlist (read-only): ${macroIds}`,
   ].join('\n');
 }

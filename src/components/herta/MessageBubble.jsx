@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { ToolCallLog } from './ToolCallLog.jsx';
+import { CalendarProposalCard } from './CalendarProposalCard.jsx';
 import { RichMathText } from '../common/RichMathText.js';
 
-export function MessageBubble({ msg }) {
+export function MessageBubble({ msg, onFork }) {
   const [zoomUrl, setZoomUrl] = useState(null);
   const isUser = msg.role === 'user';
   const imgs = Array.isArray(msg.imageUrls) && msg.imageUrls.length > 0
@@ -11,9 +12,14 @@ export function MessageBubble({ msg }) {
   const memoryChanged = Array.isArray(msg.toolCalls) && msg.toolCalls.some(
     (tc) => (tc.name === 'save_user_memory' || tc.name === 'delete_user_memory') && tc.status === 'done',
   );
+  const calendarProposals = Array.isArray(msg.toolCalls)
+    ? msg.toolCalls
+      .filter((tc) => tc.name === 'propose_calendar_event' && tc.response?.proposal && tc.response?.status === 'PENDING_USER_CONFIRMATION')
+      .map((tc) => tc.response.proposal)
+    : [];
 
   return (
-    <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
+    <div className={`group flex flex-col ${isUser ? 'items-end' : 'items-start'} animate-in`}>
       <div className="text-[9px] font-mono uppercase tracking-wider text-slate-500 mb-0.5 px-1 flex items-center gap-1.5 flex-wrap">
         <span>{isUser ? 'Operator' : 'The Herta // #83'}</span>
         {!isUser && !msg.synthetic && msg.model && (
@@ -23,6 +29,16 @@ export function MessageBubble({ msg }) {
           >
             {msg.model}
           </span>
+        )}
+        {!msg.synthetic && onFork && (
+          <button
+            type="button"
+            onClick={() => onFork(msg.id)}
+            title="Fork chat from this message into a new branch thread"
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity px-1.5 py-0.2 rounded bg-abyss border border-violet-500/35 text-[8px] text-violet-300 hover:text-cyan-200 cursor-pointer normal-case tracking-normal"
+          >
+            ⑂ Fork
+          </button>
         )}
       </div>
       <div
@@ -75,6 +91,9 @@ export function MessageBubble({ msg }) {
             ◈ Memory updated
           </div>
         )}
+        {calendarProposals.map((p) => (
+          <CalendarProposalCard key={p.id} proposal={p} />
+        ))}
         <ToolCallLog calls={msg.toolCalls} />
       </div>
 
