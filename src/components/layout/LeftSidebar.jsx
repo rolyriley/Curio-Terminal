@@ -1,12 +1,18 @@
 import React, { useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
-import { settingsStore, updateSettings } from '../../services/settings.js';
+import { mqttStore, mqttActions } from '../../store/mqttStore.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
+import { settingsStore, updateSettings, toggleLocalLabMode } from '../../services/settings.js';
 import { COLOR_KEYS, COLOR_STYLES, getSectorStyle } from '../../lib/constants.js';
 import { buildBackup, detectBackupFormat } from '../../lib/schema.js';
 
 export function LeftSidebar() {
   const open = useStore(settingsStore, (s) => s.ui.sidebarOpen);
+  const localLabEnabled = useStore(settingsStore, (s) => Boolean(s.localLab?.enabled));
+  const mqttHalted = useStore(mqttStore, (s) => s.halted);
+  const mqttStatus = useStore(mqttStore, (s) => s.status);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
   const sectors = useStore(vaultStore, (s) => s.sectors);
   const curios = useStore(vaultStore, (s) => s.curios);
   const vaultSector = useStore(vaultStore, (s) => s.vaultSector);
@@ -89,6 +95,20 @@ export function LeftSidebar() {
     }
   };
 
+  const handleToggleLocalLab = () => {
+    const nextEnabled = !localLabEnabled;
+    if (mqttStatus === 'connected' || mqttStatus === 'connecting') {
+      mqttActions.disconnect();
+    }
+    const nextSettings = toggleLocalLabMode(nextEnabled);
+    vaultActions.toast(
+      nextEnabled
+        ? `Local Lab Mode ON → ${nextSettings.localLab.llmModel} & ${nextSettings.localLab.mqttUrl}`
+        : 'Local Lab Mode OFF — restored cloud MQTT & LLM endpoints.',
+      nextEnabled ? 'success' : 'info',
+    );
+  };
+
   if (!open) return null;
 
   return (
@@ -97,7 +117,7 @@ export function LeftSidebar() {
         className="fixed inset-0 bg-black/60 z-30 lg:hidden"
         onClick={() => updateSettings({ ui: { sidebarOpen: false } })}
       />
-      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[82vw] max-w-72 lg:w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-full overflow-hidden">
+      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[82vw] max-w-72 lg:w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-[100dvh] lg:h-full pt-[env(safe-area-inset-top)] lg:pt-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 overflow-hidden">
         {/* Sync & Auth Card */}
         <div className="p-3 border-b border-slate-800/80 space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -130,6 +150,84 @@ export function LeftSidebar() {
             >
               Account
             </button>
+          </div>
+        </div>
+
+        {/* Mobile-Only Quick Controls */}
+        <div className="md:hidden p-3 border-b border-slate-800/80 space-y-2">
+          <span className="hud-label">Quick Controls</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => mqttActions.triggerEmergencyHalt('Mobile Sidebar HALT')}
+              className={`btn !px-2 !py-1.5 !text-[10px] font-extrabold cursor-pointer ${
+                mqttHalted
+                  ? '!bg-rose-700 !border-rose-300 !text-white animate-pulse'
+                  : '!bg-rose-600/85 !border-rose-400/70 !text-white'
+              }`}
+            >
+              {mqttHalted ? 'HALTED' : '■ HALT'}
+            </button>
+            {mqttHalted ? (
+              <button
+                type="button"
+                onClick={() => mqttActions.resetHaltLatch()}
+                className="btn btn-gold !px-2 !py-1.5 !text-[10px] cursor-pointer"
+              >
+                ↺ Reset HALT
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  vaultActions.setModal('settings');
+                  closeIfMobile();
+                }}
+                className="btn !px-2 !py-1.5 !text-[10px] cursor-pointer"
+              >
+                ⚙ Settings
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleLocalLab}
+              className={`btn !px-2 !py-1.5 !text-[10px] cursor-pointer ${
+                localLabEnabled ? '!border-emerald-400/70 !bg-emerald-500/20 !text-emerald-200' : ''
+              }`}
+            >
+              {localLabEnabled ? '● Local Lab' : '○ Local Lab'}
+            </button>
+            <button
+              type="button"
+              onClick={() => sandboxActions.toggleSandbox()}
+              className={`btn !px-2 !py-1.5 !text-[10px] cursor-pointer ${
+                sandboxActive ? '!border-amber-400/75 !bg-amber-500/20 !text-amber-200' : ''
+              }`}
+            >
+              {sandboxActive ? '◉ Sandbox' : '◌ Sandbox'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                vaultActions.setModal('parts-bin');
+                closeIfMobile();
+              }}
+              className="btn !px-2 !py-1.5 !text-[10px] cursor-pointer"
+            >
+              🔩 Parts Bin
+            </button>
+            {mqttHalted && (
+              <button
+                type="button"
+                onClick={() => {
+                  vaultActions.setModal('settings');
+                  closeIfMobile();
+                }}
+                className="btn !px-2 !py-1.5 !text-[10px] cursor-pointer"
+              >
+                ⚙ Settings
+              </button>
+            )}
           </div>
         </div>
 

@@ -102,29 +102,56 @@ export function TopBar() {
   };
 
   return (
-    <header className={`min-h-14 shrink-0 border-b backdrop-blur-md px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1.5 sm:gap-2 z-30 max-w-full overflow-hidden ${
+    <header className={`w-full max-w-[100vw] box-border min-h-14 shrink-0 border-b backdrop-blur-md px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 z-30 overflow-hidden ${
       sandboxActive ? 'border-amber-400/60 bg-amber-950/20' : 'border-violet-500/20 bg-void/90'
     }`}>
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2 min-w-0 shrink-0 md:shrink">
         <button
           type="button"
           onClick={() => updateSettings({ ui: { sidebarOpen: !ui.sidebarOpen } })}
           title="Toggle Vault Sidebar"
-          className="btn !px-2 !py-1.5 cursor-pointer"
+          aria-label="Toggle Menu"
+          className="btn !px-2 !py-1.5 min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 shrink-0 cursor-pointer"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h16" />
           </svg>
         </button>
 
-        <div className="flex items-center gap-2 min-w-0">
+        {/* Mobile-only compact status / brand badge in normal flex flow */}
+        {mqttHalted ? (
+          <button
+            type="button"
+            onClick={() => vaultActions.setCenterTab('telemetry')}
+            title={`Software Emergency HALT latched. ${HARDWARE_ESTOP_DISCLAIMER}`}
+            className="md:hidden shrink-0 px-2 py-1 rounded-lg text-xs font-mono font-extrabold bg-rose-700 border border-rose-300 text-white animate-pulse cursor-pointer"
+          >
+            HALTED
+          </button>
+        ) : mqttArmed ? (
+          <button
+            type="button"
+            onClick={() => mqttActions.triggerEmergencyHalt('Mobile TopBar ARMED HALT')}
+            title={`Motion ARMED — tap to HALT. ${HARDWARE_ESTOP_DISCLAIMER}`}
+            className="md:hidden shrink-0 px-2 py-1 rounded-lg text-xs font-mono font-extrabold bg-amber-600/90 border border-amber-300 text-white cursor-pointer"
+          >
+            ARMED
+          </button>
+        ) : (
+          <div className="md:hidden flex items-center gap-1.5 shrink-0 px-2 py-1 rounded-lg bg-abyss/80 border border-violet-500/35 text-xs font-mono font-extrabold tracking-wider text-white">
+            <span className="text-cyan-300 leading-none">◈</span>
+            <span>CURIO</span>
+          </div>
+        )}
+
+        <div className="hidden md:flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600/35 to-cyan-500/25 border border-violet-400/50 flex items-center justify-center shrink-0 glow-violet">
             <svg className="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M12 2l8.5 5v10L12 22l-8.5-5V7z" />
               <circle cx="12" cy="12" r="2.6" fill="currentColor" />
             </svg>
           </div>
-          <div className="min-w-0 hidden sm:block">
+          <div className="min-w-0 block">
             <div className="text-xs font-extrabold tracking-widest text-white leading-none flex items-center gap-1.5">
               <span>CURIO TERMINAL</span>
               <span className="hidden xl:inline text-[9px] font-mono px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/35">
@@ -183,7 +210,7 @@ export function TopBar() {
             type="button"
             onClick={() => mqttActions.triggerEmergencyHalt('TopBar HALT button')}
             title={`Software Emergency HALT (Shift+Esc). ${HARDWARE_ESTOP_DISCLAIMER}`}
-            className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] font-extrabold ${
+            className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] font-extrabold hidden md:inline-flex ${
               mqttHalted
                 ? '!bg-rose-700 !border-rose-300 !text-white animate-pulse'
                 : '!bg-rose-600/85 hover:!bg-rose-500 !border-rose-400/70 !text-white'
@@ -197,7 +224,7 @@ export function TopBar() {
           type="button"
           onClick={handleToggleLocalLab}
           title="1-Click Local Lab Mode (switch MQTT & LLM to Ubuntu/Tailscale endpoints)"
-          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] hidden sm:inline-flex ${
+          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] hidden md:inline-flex ${
             localLabEnabled
               ? '!border-emerald-400/70 !bg-emerald-500/20 !text-emerald-200'
               : '!text-slate-400'
@@ -232,9 +259,11 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.setModal('command-palette')}
           title="Command Palette (Ctrl+K / Cmd+K)"
-          className="btn !px-2 !py-1.5 cursor-pointer !text-cyan-200 !border-violet-500/35 hover:!border-cyan-400/60"
+          aria-label="Open Command Palette"
+          className="btn !px-2 !py-1.5 min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 shrink-0 cursor-pointer !text-cyan-200 !border-violet-500/35 hover:!border-cyan-400/60"
         >
-          <span className="text-[11px] font-mono">⌘K</span>
+          <span className="md:hidden text-sm leading-none" aria-hidden="true">🔍</span>
+          <span className="hidden md:inline text-[11px] font-mono">⌘K</span>
         </button>
 
         <button
@@ -244,10 +273,11 @@ export function TopBar() {
             else vaultActions.setModal('account');
           }}
           title={offlineState.pendingCount > 0 ? 'Click to retry queued offline sync writes' : 'Firebase Cloud Sync & Account'}
-          className="btn !py-1.5 !px-2 sm:!px-3 cursor-pointer"
+          aria-label="Sync status and account"
+          className="btn !py-1.5 !px-2 md:!px-3 min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 shrink-0 cursor-pointer"
         >
-          <span className={`w-2 h-2 rounded-full ${pillDot}`} />
-          <span className="hidden sm:inline">{pillLabel}</span>
+          <span className={`w-2.5 h-2.5 md:w-2 md:h-2 rounded-full ${pillDot}`} />
+          <span className="hidden md:inline">{pillLabel}</span>
         </button>
 
         <button
@@ -269,7 +299,7 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.setModal('timer')}
           title={timer.mode === 'exam' ? 'Exam Pace Timer' : 'Focus Sprint Timer'}
-          className="btn !py-1.5 !px-2 sm:!px-3 cursor-pointer"
+          className="btn !py-1.5 !px-2 sm:!px-3 cursor-pointer hidden md:inline-flex"
         >
           <span className={`w-2 h-2 rounded-full ${timer.running ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
           <span>
@@ -353,13 +383,14 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.setModal('settings')}
           title="Settings (LLM Providers, Failover & MQTT)"
-          className="btn !px-2 !py-1.5 relative cursor-pointer"
+          aria-label="Open Settings"
+          className="btn !px-2 !py-1.5 min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 shrink-0 relative cursor-pointer"
         >
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.3 4.3a1.7 1.7 0 013.4 0l.2 1a7 7 0 011.6.9l.9-.4a1.7 1.7 0 012.3 2.3l-.4.9a7 7 0 01.9 1.6l1 .2a1.7 1.7 0 010 3.4l-1 .2a7 7 0 01-.9 1.6l.4.9a1.7 1.7 0 01-2.3 2.3l-.9-.4a7 7 0 01-1.6.9l-.2 1a1.7 1.7 0 01-3.4 0l-.2-1a7 7 0 01-1.6-.9l-.9.4a1.7 1.7 0 01-2.3-2.3l.4-.9a7 7 0 01-.9-1.6l-1-.2a1.7 1.7 0 010-3.4l1-.2a7 7 0 01.9-1.6l-.4-.9a1.7 1.7 0 012.3-2.3l.9.4a7 7 0 011.6-.9l.2-1z" />
             <circle cx="12" cy="12" r="2.8" />
           </svg>
-          {!hasAnyKey && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400" />}
+          {!hasAnyKey && <span className="absolute top-1 right-1 md:-top-0.5 md:-right-0.5 w-2 h-2 rounded-full bg-amber-400" />}
         </button>
 
         <button

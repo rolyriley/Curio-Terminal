@@ -92,6 +92,9 @@ export default function App() {
         window.history.replaceState({}, '', window.location.pathname);
       }
     } catch { /* ignore URL parse error */ }
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      updateSettings({ ui: { sidebarOpen: false, dockOpen: false } });
+    }
     vaultActions.boot();
     memoryActions.boot();
     inboxActions.boot();

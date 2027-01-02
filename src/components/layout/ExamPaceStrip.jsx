@@ -39,7 +39,7 @@ export function ExamPaceStrip() {
       tabIndex={0}
       onKeyDown={onStripKeyDown}
       aria-label="Exam Pace live bar"
-      className="no-print fixed bottom-3 left-1/2 -translate-x-1/2 z-30 glass-strong rounded-2xl border border-violet-400/45 px-3 py-2 flex flex-wrap items-center justify-center gap-2 shadow-2xl max-w-[95vw] outline-none focus:ring-1 focus:ring-cyan-400"
+      className="no-print fixed bottom-20 md:bottom-3 left-1/2 -translate-x-1/2 z-30 glass-strong rounded-2xl border border-violet-400/45 px-3 py-2 flex flex-wrap items-center justify-center gap-2 shadow-2xl max-w-[95vw] outline-none focus:ring-1 focus:ring-cyan-400"
     >
       <button
         type="button"

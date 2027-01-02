@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
-import { settingsStore, updateSettings } from '../../services/settings.js';
+import { mqttStore, mqttActions } from '../../store/mqttStore.js';
+import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
+import { timerStore, formatMMSS } from '../../store/timerStore.js';
+import { settingsStore, updateSettings, toggleLocalLabMode } from '../../services/settings.js';
 import { isCurioDue } from '../../lib/sm2.js';
 
 const MORE_ITEMS = [
@@ -27,6 +30,15 @@ export function MobileBottomNav() {
   const centerTab = useStore(vaultStore, (s) => s.centerTab);
   const curios = useStore(vaultStore, (s) => s.curios);
   const dockOpen = useStore(settingsStore, (s) => s.ui.dockOpen);
+  const localLabEnabled = useStore(settingsStore, (s) => Boolean(s.localLab?.enabled));
+  const theme = useStore(settingsStore, (s) => s.theme || 'default');
+  const mqttHalted = useStore(mqttStore, (s) => s.halted);
+  const mqttStatus = useStore(mqttStore, (s) => s.status);
+  const sandboxActive = useStore(sandboxStore, (s) => s.active);
+  const timer = useStore(timerStore, (s) => ({
+    remainingSec: s.remainingSec,
+    running: s.running,
+  }));
   const [moreOpen, setMoreOpen] = useState(false);
 
   const dueCount = curios.filter((c) => isCurioDue(c)).length;
@@ -37,6 +49,28 @@ export function MobileBottomNav() {
     vaultActions.setCenterTab(tab);
   };
 
+  const handleToggleLocalLab = () => {
+    const nextEnabled = !localLabEnabled;
+    if (mqttStatus === 'connected' || mqttStatus === 'connecting') {
+      mqttActions.disconnect();
+    }
+    const nextSettings = toggleLocalLabMode(nextEnabled);
+    vaultActions.toast(
+      nextEnabled
+        ? `Local Lab Mode ON → ${nextSettings.localLab.llmModel} & ${nextSettings.localLab.mqttUrl}`
+        : 'Local Lab Mode OFF — restored cloud MQTT & LLM endpoints.',
+      nextEnabled ? 'success' : 'info',
+    );
+  };
+
+  const handleCycleTheme = () => {
+    const order = ['default', 'amber', 'daylight'];
+    const next = order[(order.indexOf(theme) + 1) % order.length];
+    updateSettings({ theme: next });
+    const names = { default: 'Herta Terminal', amber: 'Warm Amber Night', daylight: 'High-Contrast Daylight' };
+    vaultActions.toast(`Theme: ${names[next]}`, 'info');
+  };
+
   return (
     <>
       {moreOpen && (
@@ -45,13 +79,92 @@ export function MobileBottomNav() {
           onClick={() => setMoreOpen(false)}
         >
           <div
-            className="w-full glass-strong border-t border-violet-500/40 rounded-t-2xl p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-2.5 max-h-[75dvh] overflow-y-auto"
+            className="w-full glass-strong border-t border-violet-500/40 rounded-t-2xl p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-2.5 max-h-[80dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-1">
               <span className="text-xs font-mono font-bold text-cyan-300">More Modules &amp; Tools</span>
               <button type="button" onClick={() => setMoreOpen(false)} className="btn !py-1 !px-2.5 text-xs">✕</button>
             </div>
+
+            <div className="space-y-1.5">
+              <div className="px-1 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                Quick Controls &amp; Safety
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => mqttActions.triggerEmergencyHalt('Mobile More Drawer HALT')}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-mono font-extrabold cursor-pointer ${
+                    mqttHalted
+                      ? 'bg-rose-700 border-rose-300 text-white animate-pulse'
+                      : 'bg-rose-600/85 hover:bg-rose-500 border-rose-400/70 text-white'
+                  }`}
+                >
+                  ■ HALT
+                </button>
+                {mqttHalted && (
+                  <button
+                    type="button"
+                    onClick={() => mqttActions.resetHaltLatch()}
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-amber-400/60 bg-amber-500/15 text-amber-200 text-xs font-mono font-bold cursor-pointer"
+                  >
+                    ↺ Reset HALT
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleLocalLab}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-mono cursor-pointer ${
+                    localLabEnabled
+                      ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                      : 'bg-void border-slate-800 text-slate-200'
+                  }`}
+                >
+                  {localLabEnabled ? '● Local Lab' : '○ Local Lab'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sandboxActions.toggleSandbox()}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-mono cursor-pointer ${
+                    sandboxActive
+                      ? 'border-amber-400/75 bg-amber-500/20 text-amber-200'
+                      : 'bg-void border-slate-800 text-slate-200'
+                  }`}
+                >
+                  {sandboxActive ? '◉ Sandbox' : '◌ Sandbox'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    vaultActions.setModal('timer');
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl border bg-void border-slate-800 text-xs font-mono text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span className={`w-2 h-2 rounded-full ${timer.running ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
+                  <span>⏱ Timer {formatMMSS(timer.remainingSec)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    vaultActions.setScratchpadOpen(true);
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl border bg-void border-slate-800 text-xs font-mono text-slate-200 cursor-pointer"
+                >
+                  ✎ Scratchpad
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCycleTheme}
+                  className="min-h-[44px] px-3 py-2 rounded-xl border bg-void border-slate-800 text-xs font-mono text-slate-200 cursor-pointer"
+                >
+                  ◐ Theme ({theme})
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-3 gap-2">
               {MORE_ITEMS.map((item) => (
                 <button

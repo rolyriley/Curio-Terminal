@@ -16,7 +16,7 @@ export function ToastStack() {
   if (toasts.length === 0 && !pendingGraceMacro) return null;
 
   return (
-    <div className="fixed bottom-16 md:bottom-4 right-3 md:right-4 z-[75] flex flex-col gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)] sm:max-w-sm">
+    <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-4 right-3 md:right-4 z-[75] flex flex-col gap-2 pointer-events-none max-w-[calc(100vw-1.5rem)] sm:max-w-sm">
       {pendingGraceMacro && (
         <div
           role="alert"
