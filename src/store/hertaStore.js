@@ -31,6 +31,7 @@ import {
 import { normalizeImageUrls, buildMultimodalUserInput, MAX_IMAGES_PER_MESSAGE } from '../lib/imageAttach.js';
 import { buildSynthesisChallengePrompt } from '../lib/graphIntel.js';
 import { estimateDetailedTokenBreakdown } from '../lib/contextWeight.js';
+import { sliceMessagesForFork } from '../lib/slashMacros.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
 
@@ -226,6 +227,53 @@ export const hertaActions = {
       if (remaining.length > 0) loadChatById(remaining[0].id);
       else hertaActions.startNewChat();
     }
+  },
+
+  forkChatFromMessage(messageId) {
+    const cur = hertaStore.getState();
+    if (cur.isStreaming || sandboxStore.getState().active) {
+      vaultActions.toast('Stop streaming (or exit Sandbox) before forking a thread.', 'warn');
+      return null;
+    }
+    const sliced = sliceMessagesForFork(cur.messages, messageId);
+    if (sliced.length === 0) return null;
+
+    const parentThread = cur.activeChatId ? cur.chats.find((c) => c.id === cur.activeChatId) : null;
+    const baseTitle = parentThread?.title || 'Chat';
+    const now = Date.now();
+    const newChatId = uid('chat');
+    const newThread = {
+      id: newChatId,
+      title: generateChatTitle(`[Fork] ${baseTitle}`),
+      createdAt: now,
+      updatedAt: now,
+      model: settingsStore.getState().geminiModel || DEFAULT_GEMINI_MODEL,
+      messageCount: sliced.length,
+    };
+
+    const clonedMsgs = sliced.map((m, idx) => {
+      const clonedId = uid(m.role === 'user' ? 'u' : 'h');
+      const urls = sessionImages.get(m.id) || (Array.isArray(m.imageUrls) ? m.imageUrls : []);
+      if (urls.length > 0) sessionImages.set(clonedId, [...urls]);
+      return {
+        ...m,
+        id: clonedId,
+        createdAt: now + idx,
+        streaming: false,
+      };
+    });
+
+    upsertLocalThread(newThread);
+    chatStorage.saveThread(newThread);
+    clonedMsgs.forEach((m) => chatStorage.saveMessage(newChatId, m));
+    chatStorage.setActiveChatId(newChatId);
+    hertaStore.setState({
+      activeChatId: newChatId,
+      messages: clonedMsgs,
+    });
+    subscribeMessagesForChat(newChatId);
+    vaultActions.toast(`Forked branch "${newThread.title}" (${clonedMsgs.length} msg).`, 'success');
+    return newThread;
   },
 
   stopStreaming() {

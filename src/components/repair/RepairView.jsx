@@ -227,6 +227,11 @@ export function RepairView() {
                   vaultActions.toast('Herta already has 4 images attached.', 'warn');
                 }
               }}
+              onSketchToLatex={(att, prompt) => {
+                updateSettings({ ui: { dockOpen: true } });
+                hertaActions.sendMessage(prompt, { images: [att] });
+                setSketchOpen(false);
+              }}
             />
           )}
 

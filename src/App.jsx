@@ -14,6 +14,7 @@ import { PasteJsonModal } from './components/modals/PasteJsonModal.jsx';
 import { TimerModal } from './components/modals/TimerModal.jsx';
 import { ScratchpadDrawer } from './components/modals/ScratchpadDrawer.jsx';
 import { ToastStack } from './components/common/ToastStack.jsx';
+import { GlobalPasteRouter } from './components/common/GlobalPasteRouter.jsx';
 import { SafetyGateModal } from './components/modals/SafetyGateModal.jsx';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal.jsx';
 import { MemoryManagerModal } from './components/modals/MemoryManagerModal.jsx';
@@ -37,6 +38,7 @@ import { inboxActions } from './store/inboxStore.js';
 import { diffActions } from './store/diffStore.js';
 import { inventoryActions } from './store/inventoryStore.js';
 import { focusActions } from './store/focusStore.js';
+import { slashMacroActions } from './store/slashMacroStore.js';
 import { hertaActions } from './store/hertaStore.js';
 import { updateSettings } from './services/settings.js';
 
@@ -58,6 +60,7 @@ export default function App() {
     diffActions.boot();
     inventoryActions.boot();
     focusActions.boot();
+    slashMacroActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
@@ -173,6 +176,7 @@ export default function App() {
         <PartsBinModal />
         <ShowcaseExportModal />
         <ExamPaceStrip />
+        <GlobalPasteRouter />
         <ToastStack />
       </div>
       <PanicSheetModal />

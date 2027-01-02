@@ -26,6 +26,8 @@ import {
 } from '../../lib/imageAttach.js';
 import { getSpeechRecognitionCtor, isSpeechRecognitionSupported } from '../../lib/speechInput.js';
 import { SketchPad } from '../common/SketchPad.jsx';
+import { BUILTIN_SLASH_MACROS, filterSlashMacros } from '../../lib/slashMacros.js';
+import { slashMacroStore, slashMacroActions } from '../../store/slashMacroStore.js';
 
 const EXAMINER_AUDIT_PROMPT = [
   'Grade the attached past-paper question + working (and mark scheme if attached) like a strict examiner.',
@@ -263,27 +265,18 @@ export function HertaDock() {
     return 0;
   };
 
+  const customMacros = useStore(slashMacroStore, (s) => s.customMacros);
+  const allMacros = useMemo(() => [...BUILTIN_SLASH_MACROS, ...customMacros], [customMacros]);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [addingMacro, setAddingMacro] = useState(false);
+  const [newCmd, setNewCmd] = useState('');
+  const [newLabel, setNewLabel] = useState('');
+  const [newPrompt, setNewPrompt] = useState('');
+  const slashMatches = useMemo(() => filterSlashMacros(allMacros, draft), [allMacros, draft]);
+
   useEffect(() => {
-    const onWindowPaste = async (e) => {
-      if (dockRef.current?.contains(e.target)) return;
-      const el = document.activeElement;
-      const tag = el?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
-      const vs = vaultStore.getState();
-      if (vs.modal || vs.inspectCurioId || vs.scratchpadOpen) return;
-      const { files } = extractClipboardImageFiles(e.clipboardData);
-      if (files.length === 0) return;
-      e.preventDefault();
-      const added = await addImageFiles(files);
-      if (added > 0) {
-        inputRef.current?.focus();
-        vaultActions.toast(`Pasted ${added} image(s) into The Herta terminal.`, 'info');
-      }
-    };
-    window.addEventListener('paste', onWindowPaste);
-    return () => window.removeEventListener('paste', onWindowPaste);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    setSlashIdx(0);
+  }, [draft]);
 
   const removeAttachment = (id) => {
     hertaActions.removeStagedAttachment(id);
@@ -405,6 +398,7 @@ export function HertaDock() {
   return (
     <div
       ref={dockRef}
+      data-herta-dock="true"
       className="relative flex flex-col h-full overflow-hidden"
       onPaste={handlePaste}
       onDragOver={handleDragOver}
@@ -756,7 +750,13 @@ export function HertaDock() {
 
       {/* Message Feed */}
       <div ref={feedRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-        {messages.map((m) => <MessageBubble key={m.id} msg={m} />)}
+        {messages.map((m) => (
+          <MessageBubble
+            key={m.id}
+            msg={m}
+            onFork={sandboxActive ? null : hertaActions.forkChatFromMessage}
+          />
+        ))}
       </div>
 
       {/* Quick Chips + Input */}
@@ -844,21 +844,90 @@ export function HertaDock() {
         )}
 
         {sketchOpen && (
-          <SketchPad
-            compact
-            title="Draw → Herta"
-            onClose={() => setSketchOpen(false)}
-            onSendToHerta={(att) => {
-              const { added, capped } = hertaActions.stageAttachments([att]);
-              if (added > 0) {
+          <div data-sketchpad="true">
+            <SketchPad
+              compact
+              title="Draw → Herta"
+              onClose={() => setSketchOpen(false)}
+              onSendToHerta={(att) => {
+                const { added, capped } = hertaActions.stageAttachments([att]);
+                if (added > 0) {
+                  setSketchOpen(false);
+                  vaultActions.toast('Sketch attached.', 'success');
+                  inputRef.current?.focus();
+                } else if (capped) {
+                  vaultActions.toast(`Maximum ${MAX_IMAGES_PER_MESSAGE} images per message.`, 'warn');
+                }
+              }}
+              onSketchToLatex={(att, prompt) => {
                 setSketchOpen(false);
-                vaultActions.toast('Sketch attached.', 'success');
-                inputRef.current?.focus();
-              } else if (capped) {
-                vaultActions.toast(`Maximum ${MAX_IMAGES_PER_MESSAGE} images per message.`, 'warn');
-              }
-            }}
-          />
+                hertaActions.sendMessage(prompt, { images: [att] });
+              }}
+            />
+          </div>
+        )}
+
+        {(slashMatches.length > 0 || addingMacro) && (
+          <div className="rounded-xl bg-abyss/95 border border-violet-500/45 p-2 space-y-1.5 text-[11px] font-mono shadow-xl animate-in max-h-52 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="hud-label !text-[9px]">/slash Prompt Macros</span>
+              <button
+                type="button"
+                onClick={() => setAddingMacro((v) => !v)}
+                className="text-[10px] text-cyan-300 hover:underline cursor-pointer"
+              >
+                {addingMacro ? 'Cancel' : '+ Custom'}
+              </button>
+            </div>
+            {addingMacro && (
+              <div className="p-2 rounded-lg bg-void border border-slate-800 space-y-1.5">
+                <div className="flex gap-1">
+                  <input value={newCmd} onChange={(e) => setNewCmd(e.target.value)} placeholder="/cmd" className="input-hud !w-24 !py-1 !text-[10px]" />
+                  <input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Label" className="input-hud flex-1 !py-1 !text-[10px]" />
+                </div>
+                <textarea rows={2} value={newPrompt} onChange={(e) => setNewPrompt(e.target.value)} placeholder="Prompt template text..." className="input-hud !py-1 !text-[10px] resize-none" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const saved = slashMacroActions.addMacro({ command: newCmd, label: newLabel, prompt: newPrompt });
+                    if (!saved) return vaultActions.toast('Enter command and prompt template.', 'warn');
+                    setNewCmd(''); setNewLabel(''); setNewPrompt(''); setAddingMacro(false);
+                    setDraft(saved.prompt);
+                    vaultActions.toast(`Saved ${saved.command} macro.`, 'success');
+                  }}
+                  className="btn btn-primary !py-1 !px-2.5 !text-[10px] cursor-pointer"
+                >
+                  Save Macro
+                </button>
+              </div>
+            )}
+            {slashMatches.map((m, i) => (
+              <div
+                key={m.id}
+                onClick={() => {
+                  setDraft(m.prompt);
+                  inputRef.current?.focus();
+                }}
+                className={`px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer border ${
+                  i === slashIdx ? 'bg-violet-600/25 border-violet-400/50 text-white' : 'border-transparent hover:bg-white/5 text-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className="text-cyan-300 font-bold mr-2">{m.command}</span>
+                  <span className="text-[10px] text-slate-300">{m.label}</span>
+                </div>
+                {!m.builtin && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); slashMacroActions.deleteMacro(m.id); }}
+                    className="text-rose-400 text-[10px] cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         )}
 
         <div className="flex gap-1.5 items-end">
@@ -896,7 +965,7 @@ export function HertaDock() {
               type="button"
               disabled={isStreaming}
               onClick={toggleVoiceInput}
-              title={listening ? 'Stop voice input' : 'Voice input (speech-to-text)'}
+              title={listening ? 'Stop voice input' : 'Voice input (speech-to-text, Alt+Space)'}
               aria-label={listening ? 'Stop voice input' : 'Start voice input'}
               aria-pressed={listening}
               className={`btn !py-2.5 !px-2.5 shrink-0 cursor-pointer ${
@@ -916,9 +985,20 @@ export function HertaDock() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (slashMatches.length > 0) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashMatches.length); return; }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashMatches.length) % slashMatches.length); return; }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  const chosen = slashMatches[Math.min(slashIdx, slashMatches.length - 1)];
+                  if (chosen) setDraft(chosen.prompt);
+                  return;
+                }
+                if (e.key === 'Escape') { e.preventDefault(); setDraft(''); return; }
+              }
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
             }}
-            placeholder="Ask The Herta or Ctrl+V / drop an image... (Enter to send)"
+            placeholder="Ask Herta, type / for macros, or Ctrl+V an image..."
             className="input-hud flex-1 !py-2 !text-xs resize-none"
           />
           {isStreaming ? (
