@@ -9,20 +9,22 @@ import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
 import { hertaActions } from '../../store/hertaStore.js';
 import { diffActions } from '../../store/diffStore.js';
 import { RichMathText } from '../common/RichMathText.js';
-
-const DEFAULT_OPTS = {
-  showSectors: true, showTags: true, showGhosts: true, showModels: true,
-  showOrphans: true, showArrows: false, showLabels: true,
-  repel: 380, distance: 125, colorMode: 'sm2',
-};
-
-const getRadius = (n) => {
-  if (n.type === 'sector') return 11 + Math.min((n.degree || 0) * 1.0, 9);
-  if (n.type === 'model') return 9;
-  if (n.type === 'tag') return 5.5;
-  if (n.type === 'ghost') return 6;
-  return 7 + Math.min((n.degree || 0) * 1.0, 8);
-};
+import {
+  DEFAULT_GRAPH_OPTS,
+  CIRCLE_PRESET_FORCES,
+  CIRCLE_VELOCITY_DECAY,
+  DEFAULT_VELOCITY_DECAY,
+  GENTLE_ORBIT_RAD_PER_FRAME,
+  loadCircleMode,
+  saveCircleMode,
+  enableCirclePreset,
+  disableCirclePreset,
+  getGraphNodeRadius,
+  createRadialGravityForce,
+  createCollisionForce,
+  computeConstellationLabelAlpha,
+  applyGentleOrbitStep,
+} from '../../lib/graphConstellation.js';
 
 function drawHexagon(ctx, x, y, r) {
   ctx.beginPath();
@@ -68,8 +70,23 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const containerRef = useRef(null);
   const fgRef = useRef(null);
   const positionsRef = useRef(new Map());
+  const savedForcesRef = useRef(null);
+  const draggingNodeIdRef = useRef(null);
+  const fitTimerRef = useRef(null);
+  const radialForceRef = useRef(null);
+  const collisionForceRef = useRef(null);
+  const initialCircleRef = useRef(null);
+  if (initialCircleRef.current === null) {
+    initialCircleRef.current = loadCircleMode();
+  }
+
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [opts, setOpts] = useState(DEFAULT_OPTS);
+  const [circleMode, setCircleMode] = useState(initialCircleRef.current);
+  const [opts, setOpts] = useState(() => (
+    initialCircleRef.current
+      ? { ...DEFAULT_GRAPH_OPTS, ...CIRCLE_PRESET_FORCES, compactDots: true }
+      : { ...DEFAULT_GRAPH_OPTS }
+  ));
   const [showSettings, setShowSettings] = useState(false);
   const [search, setSearch] = useState('');
   const [hoverId, setHoverId] = useState(null);
@@ -82,6 +99,9 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const [tempTitle, setTempTitle] = useState('');
   const [addingTemp, setAddingTemp] = useState(false);
 
+  const graphReady = size.width > 0 && size.height > 0;
+  const compactConstellation = circleMode && opts.compactDots;
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
@@ -92,6 +112,13 @@ export function KnowledgeGraphView({ onOpenModel }) {
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => () => {
+    if (fitTimerRef.current) {
+      clearTimeout(fitTimerRef.current);
+      fitTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg) return;
@@ -99,23 +126,103 @@ export function KnowledgeGraphView({ onOpenModel }) {
     if (typeof z === 'number') fg.zoom(z, 0);
   }, [isDaylight]);
 
+  const {
+    showSectors,
+    showTags,
+    showGhosts,
+    showModels,
+    showOrphans,
+    colorMode,
+  } = opts;
+
   const graphData = useMemo(() => {
     const built = buildGraphData({
-      sectors, curios, tempCurios, opts, localRootId, localDepth, positions: positionsRef.current,
+      sectors,
+      curios,
+      tempCurios,
+      opts: { showSectors, showTags, showGhosts, showModels, showOrphans, colorMode },
+      localRootId,
+      localDepth,
+      positions: positionsRef.current,
     });
     return {
       nodes: built.nodes.map((n) => ({ ...n })),
       links: built.links.map((l) => ({ ...l })),
     };
-  }, [sectors, curios, tempCurios, opts, localRootId, localDepth]);
+  }, [sectors, curios, tempCurios, localRootId, localDepth, showSectors, showTags, showGhosts, showModels, showOrphans, colorMode]);
 
   useEffect(() => {
     const fg = fgRef.current;
-    if (!fg) return;
+    if (!fg || !graphReady) return;
     fg.d3Force('charge')?.strength(-opts.repel);
     fg.d3Force('link')?.distance(opts.distance);
+
+    if (!radialForceRef.current) {
+      radialForceRef.current = createRadialGravityForce(opts.centralGravity);
+    } else {
+      radialForceRef.current.strength(opts.centralGravity);
+    }
+    fg.d3Force('radialGravity', radialForceRef.current);
+
+    const collideEnabled = circleMode || opts.centralGravity > 0;
+    const collidePadding = circleMode ? 9 : 6;
+    const radiusAccessor = (n) => getGraphNodeRadius(n, { compactDots: compactConstellation });
+    if (!collisionForceRef.current) {
+      collisionForceRef.current = createCollisionForce({
+        radiusAccessor,
+        padding: collidePadding,
+        strength: 0.85,
+        enabled: collideEnabled,
+      });
+    } else {
+      collisionForceRef.current
+        .enabled(collideEnabled)
+        .padding(collidePadding)
+        .radiusAccessor(radiusAccessor);
+    }
+    fg.d3Force('collide', collisionForceRef.current);
+
     fg.d3ReheatSimulation();
-  }, [opts.repel, opts.distance]);
+  }, [opts.repel, opts.distance, opts.centralGravity, circleMode, compactConstellation, graphData, graphReady]);
+
+  useEffect(() => {
+    if (!circleMode || !opts.gentleOrbit) return undefined;
+    let rafId = 0;
+    const step = () => {
+      if (!draggingNodeIdRef.current) {
+        applyGentleOrbitStep(graphData.nodes, {
+          angleRad: GENTLE_ORBIT_RAD_PER_FRAME,
+          draggingNodeId: draggingNodeIdRef.current,
+        });
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [circleMode, opts.gentleOrbit, graphData.nodes]);
+
+  const handleToggleCircleMode = useCallback(() => {
+    if (fitTimerRef.current) {
+      clearTimeout(fitTimerRef.current);
+      fitTimerRef.current = null;
+    }
+    if (!circleMode) {
+      const { nextOpts, savedForces } = enableCirclePreset(opts);
+      savedForcesRef.current = savedForces;
+      setOpts(nextOpts);
+      setCircleMode(true);
+      saveCircleMode(true);
+      fitTimerRef.current = setTimeout(() => {
+        fgRef.current?.zoomToFit(450, 48);
+        fitTimerRef.current = null;
+      }, 450);
+    } else {
+      const restored = disableCirclePreset(opts, savedForcesRef.current);
+      setOpts(restored);
+      setCircleMode(false);
+      saveCircleMode(false);
+    }
+  }, [circleMode, opts]);
 
   useEffect(() => {
     if (!focusTick || !focusNodeId || !fgRef.current) return;
@@ -149,7 +256,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
   const paintNode = useCallback((node, ctx, globalScale) => {
     positionsRef.current.set(node.id, { x: node.x, y: node.y });
-    const r = getRadius(node);
+    const r = getGraphNodeRadius(node, { compactDots: compactConstellation });
     const matchesSearch = Boolean(q && node.label.toLowerCase().includes(q));
     const isHertaHit = highlightSet.has(node.id);
     const isSelected = selectedSet.has(node.id);
@@ -166,7 +273,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
     if (isHertaHit || matchesSearch || isWireSrc || isSelected || (cascade && inCascade) || hoverId === node.id) {
       ctx.beginPath();
-      ctx.arc(node.x, node.y, r + 5.5, 0, Math.PI * 2);
+      ctx.arc(node.x, node.y, r + (compactConstellation ? 4.2 : 5.5), 0, Math.PI * 2);
       if (isDaylight) {
         ctx.fillStyle = cascade && inCascade
           ? `${getCascadeColor(cascadeDepth)}38`
@@ -195,8 +302,14 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.save();
       ctx.translate(node.x, node.y);
       ctx.rotate(Math.PI / 4);
+      if (compactConstellation && !isDaylight) {
+        ctx.shadowColor = node.color;
+        ctx.shadowBlur = 5;
+      }
       ctx.fillStyle = node.color;
       ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = isDaylight ? '#ffffff' : '#09090f';
       ctx.lineWidth = (isDaylight ? 1.4 : 1.2) / globalScale;
       ctx.strokeRect(-r, -r, r * 2, r * 2);
@@ -210,30 +323,38 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.strokeStyle = isDaylight
         ? (hoverId === node.id ? '#4f46e5' : '#64748b')
         : (hoverId === node.id ? '#c084fc' : '#94a3b8');
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = compactConstellation ? 1.1 : 1.4;
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (node.type === 'model') {
       drawHexagon(ctx, node.x, node.y, r);
-      ctx.fillStyle = isDaylight ? '#e0f2fe' : 'rgba(34,211,238,0.2)';
+      if (compactConstellation && !isDaylight) {
+        ctx.shadowColor = '#22d3ee';
+        ctx.shadowBlur = 7;
+      }
+      ctx.fillStyle = isDaylight ? '#e0f2fe' : 'rgba(34,211,238,0.22)';
       ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = isDaylight ? '#0284c7' : '#22d3ee';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = compactConstellation ? 1.4 : 1.8;
       ctx.stroke();
-      ctx.fillStyle = isDaylight ? '#0369a1' : '#a5f3fc';
-      ctx.font = `700 ${Math.max(5, 7)}px "JetBrains Mono", monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('3D', node.x, node.y + 0.5);
+      if (!compactConstellation || globalScale > 0.9) {
+        ctx.fillStyle = isDaylight ? '#0369a1' : '#a5f3fc';
+        ctx.font = `700 ${compactConstellation ? 5 : 7}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('3D', node.x, node.y + 0.5);
+      }
     } else {
       ctx.beginPath();
       if (node.isEphemeral) ctx.setLineDash([3, 2]);
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
       if (isDaylight) {
         ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
-        ctx.shadowBlur = 6;
+        ctx.shadowBlur = compactConstellation ? 5 : 6;
         ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 2;
+        ctx.shadowOffsetY = compactConstellation ? 1.5 : 2;
         ctx.fillStyle = node.type === 'sector'
           ? '#ffffff'
           : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
@@ -242,7 +363,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
         ctx.shadowBlur = 0;
         ctx.shadowOffsetX = 0;
         ctx.shadowOffsetY = 0;
-        ctx.lineWidth = isSelected ? 2.8 : 2.5;
+        ctx.lineWidth = isSelected ? 2.8 : (compactConstellation ? (node.type === 'sector' ? 2.2 : 1.8) : 2.5);
         ctx.strokeStyle = isSelected
           ? '#4f46e5'
           : isHertaHit
@@ -250,6 +371,23 @@ export function KnowledgeGraphView({ onOpenModel }) {
             : cascade && inCascade
               ? getCascadeColor(cascadeDepth)
               : (node.type === 'sector' ? node.color : '#ffffff');
+      } else if (compactConstellation) {
+        ctx.shadowColor = cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color;
+        ctx.shadowBlur = node.type === 'sector' || (node.degree || 0) >= 3 ? 12 : 6;
+        ctx.fillStyle = node.type === 'sector'
+          ? `${node.color}42`
+          : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = isSelected ? 2.6 : node.type === 'sector' ? 2.0 : 0.9;
+        ctx.strokeStyle = isSelected
+          ? '#22d3ee'
+          : isHertaHit
+            ? '#eab308'
+            : cascade && inCascade
+              ? getCascadeColor(cascadeDepth)
+              : (node.type === 'sector' ? node.color : 'rgba(9,9,15,0.55)');
       } else {
         ctx.fillStyle = node.type === 'sector'
           ? '#12121f'
@@ -268,7 +406,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       if (node.isEphemeral) ctx.setLineDash([]);
       if (node.hasModel) {
         ctx.beginPath();
-        ctx.arc(node.x + r * 0.72, node.y - r * 0.72, 2.8, 0, Math.PI * 2);
+        ctx.arc(node.x + r * 0.72, node.y - r * 0.72, compactConstellation ? 2.2 : 2.8, 0, Math.PI * 2);
         ctx.fillStyle = isDaylight ? '#0284c7' : '#22d3ee';
         ctx.fill();
         if (isDaylight) {
@@ -281,10 +419,22 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
     const isHover = hoverId === node.id;
     const isTag = node.type === 'tag';
-    const showThisLabel = opts.showLabels && (!isDimmed || isHover)
-      && (isTag ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.6 || node.type === 'sector' || matchesSearch || isHertaHit || isSelected || (cascade && inCascade));
+    const forceVisible = isHover || isSelected || isHertaHit || matchesSearch || Boolean(localRootId) || (cascade && inCascade);
+    const labelAlpha = computeConstellationLabelAlpha({
+      globalScale,
+      compactConstellation,
+      forceVisible,
+      isSector: node.type === 'sector',
+    });
+    const showThisLabel = opts.showLabels && (!isDimmed || isHover) && (
+      compactConstellation
+        ? labelAlpha > 0.02
+        : (isTag ? globalScale > 0.9 || isHover || matchesSearch : globalScale > 0.6 || node.type === 'sector' || matchesSearch || isHertaHit || isSelected || (cascade && inCascade))
+    );
 
     if (showThisLabel) {
+      ctx.save();
+      ctx.globalAlpha *= labelAlpha;
       const sqrtScale = Math.sqrt(Math.max(0.55, globalScale));
       const fontSize = Math.max(isTag ? 6.5 : 8, (isTag ? 9 : 10.5) / sqrtScale);
       const fontFamily = node.type === 'sector' || isTag || node.type === 'model' ? '"JetBrains Mono", monospace' : '"Inter", sans-serif';
@@ -339,17 +489,18 @@ export function KnowledgeGraphView({ onOpenModel }) {
         ctx.fillStyle = isSelected ? '#67e8f9' : isHertaHit ? '#fde047' : matchesSearch ? '#22d3ee' : isTag ? '#5eead4' : node.type === 'ghost' ? '#94a3b8' : '#e2e8f0';
       }
       ctx.fillText(label, node.x, pillY + pillH / 2 + 0.3);
+      ctx.restore();
     }
     ctx.restore();
-  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade, isDaylight]);
+  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade, isDaylight, compactConstellation, localRootId]);
 
   const paintPointerArea = useCallback((node, color, ctx) => {
     const isTouch = typeof window !== 'undefined' && window.innerWidth < 768;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(node.x, node.y, getRadius(node) + (isTouch ? 14 : 6), 0, Math.PI * 2);
+    ctx.arc(node.x, node.y, getGraphNodeRadius(node, { compactDots: compactConstellation }) + (isTouch ? 14 : 6), 0, Math.PI * 2);
     ctx.fill();
-  }, []);
+  }, [compactConstellation]);
 
   const toggleSelectedCurio = (id) => {
     setSelectedIds((prev) => {
@@ -471,6 +622,10 @@ export function KnowledgeGraphView({ onOpenModel }) {
           nodePointerAreaPaint={paintPointerArea}
           onNodeHover={(n) => setHoverId(n ? n.id : null)}
           onNodeClick={handleNodeClick}
+          onNodeDrag={(n) => { draggingNodeIdRef.current = n?.id || null; }}
+          onNodeDragEnd={() => { draggingNodeIdRef.current = null; }}
+          d3VelocityDecay={circleMode ? CIRCLE_VELOCITY_DECAY : DEFAULT_VELOCITY_DECAY}
+          autoPauseRedraw={!(circleMode && opts.gentleOrbit)}
           linkColor={getLinkColor}
           linkWidth={(l) => (isDaylight
             ? (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.75 : 1.25)
@@ -478,18 +633,18 @@ export function KnowledgeGraphView({ onOpenModel }) {
           linkLineDash={(l) => (l.kind === 'ghost' ? [4, 4] : null)}
           linkDirectionalArrowLength={(l) => (opts.showArrows && l.directed ? 5 : 0)}
           linkDirectionalArrowRelPos={0.82}
-          cooldownTicks={140}
+          cooldownTicks={circleMode ? 220 : 140}
         />
       )}
 
       {/* Top HUD Controls */}
-      <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none max-w-full">
+        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto max-w-full">
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Highlight node..."
-            className="input-hud !w-40 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
+            className="input-hud !w-36 sm:!w-40 !py-1.5 !text-xs !rounded-lg backdrop-blur-md"
           />
           <button
             type="button"
@@ -519,6 +674,16 @@ export function KnowledgeGraphView({ onOpenModel }) {
             className={`btn !py-1.5 cursor-pointer ${cascadeMode || cascadeRootId ? '!border-amber-400/60 !bg-amber-500/15 !text-amber-200' : ''}`}
           >
             ◈ Cascade
+          </button>
+          <button
+            type="button"
+            data-circle-toggle="true"
+            aria-pressed={circleMode}
+            onClick={handleToggleCircleMode}
+            title="Toggle Obsidian-style circular cluster physics"
+            className={`btn !py-1.5 cursor-pointer ${circleMode ? 'chip-active glow-cyan' : ''}`}
+          >
+            ◎ Circle
           </button>
           {sandboxActive && (
             <button
@@ -674,7 +839,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
       {/* Settings Popover */}
       {showSettings && (
-        <div className="absolute top-14 left-3 glass-strong rounded-xl p-3 w-56 space-y-2.5 z-10 text-xs font-mono">
+        <div className="absolute top-40 sm:top-14 left-3 glass-strong rounded-xl p-3 w-60 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto space-y-2.5 z-20 text-xs font-mono">
           {[
             ['showSectors', 'Sector Hubs'], ['showTags', '#Tag Diamonds'], ['showModels', '3D Model Nodes'],
             ['showGhosts', 'Ghost [[Links]]'], ['showOrphans', 'Orphan Nodes'], ['showArrows', 'Wiki Arrows'], ['showLabels', 'Node Labels'],
@@ -685,13 +850,35 @@ export function KnowledgeGraphView({ onOpenModel }) {
             </label>
           ))}
           <div className="pt-2 border-t border-slate-800 space-y-2">
+            <label className="flex items-center justify-between text-slate-300 cursor-pointer">
+              <span>Compact Constellation Dots</span>
+              <input
+                type="checkbox"
+                checked={opts.compactDots}
+                onChange={(e) => setOpts((o) => ({ ...o, compactDots: e.target.checked }))}
+              />
+            </label>
+            <label className="flex items-center justify-between text-slate-300 cursor-pointer">
+              <span>Gentle Orbit</span>
+              <input
+                type="checkbox"
+                checked={opts.gentleOrbit}
+                onChange={(e) => setOpts((o) => ({ ...o, gentleOrbit: e.target.checked }))}
+              />
+            </label>
+          </div>
+          <div className="pt-2 border-t border-slate-800 space-y-2">
             <label className="block">
               <div className="flex justify-between text-[10px] text-slate-400"><span>Repulsion</span><span>{opts.repel}</span></div>
               <input type="range" min="80" max="900" value={opts.repel} onChange={(e) => setOpts((o) => ({ ...o, repel: Number(e.target.value) }))} className="w-full" />
             </label>
             <label className="block">
               <div className="flex justify-between text-[10px] text-slate-400"><span>Link Distance</span><span>{opts.distance}</span></div>
-              <input type="range" min="50" max="260" value={opts.distance} onChange={(e) => setOpts((o) => ({ ...o, distance: Number(e.target.value) }))} className="w-full" />
+              <input type="range" min="30" max="260" value={opts.distance} onChange={(e) => setOpts((o) => ({ ...o, distance: Number(e.target.value) }))} className="w-full" />
+            </label>
+            <label className="block">
+              <div className="flex justify-between text-[10px] text-slate-400"><span>Central Gravity</span><span>{opts.centralGravity.toFixed(2)}</span></div>
+              <input type="range" min="0" max="0.40" step="0.01" value={opts.centralGravity} onChange={(e) => setOpts((o) => ({ ...o, centralGravity: Number(e.target.value) }))} className="w-full" />
             </label>
           </div>
         </div>
