@@ -74,7 +74,7 @@ export function AnalyticsView() {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
             <div className="p-3 rounded-xl glass border border-slate-800">
               <div className="hud-label">Today Focus</div>
-              <div className="text-xl font-extrabold text-cyan-300 font-mono">{focusStats.todayFocusMin}m</div>
+              <div className="text-xl font-extrabold text-cyan-300 font-mono">{focusStats.todayMinutes}m</div>
               <div className="text-[10px] font-mono text-slate-400">{focusStats.completedPomodorosToday} Pomodoros</div>
             </div>
             <div className="p-3 rounded-xl glass border border-slate-800">
@@ -91,7 +91,7 @@ export function AnalyticsView() {
             </div>
             <div className="p-3 rounded-xl glass border border-slate-800">
               <div className="hud-label">7d Focus Hours</div>
-              <div className="text-xl font-extrabold text-amber-200 font-mono">{focusStats.weekFocusHours}h</div>
+              <div className="text-xl font-extrabold text-amber-200 font-mono">{focusStats.rolling7DayHours}h</div>
               <div className="text-[10px] font-mono text-slate-400">{focusStats.completionRatePct}% completion</div>
             </div>
             <div className="p-3 rounded-xl glass border border-rose-500/30 col-span-2 md:col-span-1">

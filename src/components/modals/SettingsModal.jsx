@@ -30,6 +30,7 @@ import {
   connectGoogleCalendar,
   disconnectGoogleCalendar,
 } from '../../services/googleCalendar.js';
+import { ESP32_S3_LED_REFERENCE } from '../../lib/deckBridge.js';
 
 const OPENAI_URL_PRESETS = [
   { label: 'OpenAI', url: 'https://api.openai.com/v1' },
@@ -271,6 +272,9 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
           </button>
           <button type="button" onClick={() => setTab('local')} className={`flex-1 min-w-20 py-1.5 px-2 rounded-lg text-[11px] font-mono cursor-pointer ${tab === 'local' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
             🧪 Local Lab
+          </button>
+          <button type="button" onClick={() => setTab('deck')} className={`flex-1 min-w-20 py-1.5 px-2 rounded-lg text-[11px] font-mono cursor-pointer ${tab === 'deck' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            🖥 Deck
           </button>
         </div>
 
@@ -733,7 +737,7 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
               Credentials stay strictly in localStorage. Compatible with HiveMQ Cloud, EMQX Cloud, and TLS-wrapped Mosquitto WebSockets.
             </p>
           </div>
-        ) : (
+        ) : tab === 'local' ? (
           <div className="space-y-3">
             <div className="p-2.5 rounded-xl bg-emerald-950/25 border border-emerald-500/35 text-[11px] text-emerald-100 leading-relaxed">
               <strong>1-Click Local Lab Mode</strong> atomically switches both MQTT and Herta&apos;s LLM endpoint to your local Ubuntu / Tailscale / LAN stack, and restores cloud endpoints cleanly when toggled off.
@@ -775,6 +779,58 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
               </span>
               . Toggle directly from the TopBar or Command Palette (<code>Ctrl+K</code>).
             </p>
+          </div>
+        ) : null}
+
+        {tab === 'deck' && (
+          <div className="space-y-3">
+            <div className="p-3 rounded-xl bg-void border border-cyan-500/35 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-white">Interactive Curio Deck (?deck=1)</div>
+                  <div className="text-[10px] font-mono text-slate-400">4:3 / 16:9 distraction-free kiosk layout + Wake Lock + Night Dim</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    vaultActions.setModal(null);
+                    vaultActions.openDeck();
+                  }}
+                  className="btn btn-primary !text-xs cursor-pointer"
+                >
+                  Launch Deck View
+                </button>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-mono text-slate-200 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.deck?.mqttLedBridge !== false}
+                  onChange={(e) => updateSettings({ deck: { ...(settings.deck || {}), mqttLedBridge: e.target.checked } })}
+                  className="accent-cyan-400"
+                />
+                Publish throttled read-only JSON to <code>curio/deck/state</code> when MQTT is connected
+              </label>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="text-violet-300 font-bold">ESP32-S3 + WS2812B LED Mapping Reference</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(ESP32_S3_LED_REFERENCE);
+                      vaultActions.toast('Copied ESP32-S3 LED reference.', 'success');
+                    } catch {
+                      vaultActions.toast('Clipboard unavailable.', 'warn');
+                    }
+                  }}
+                  className="btn !py-0.5 !px-2 !text-[10px] cursor-pointer"
+                >
+                  Copy
+                </button>
+              </div>
+              <pre className="p-2.5 rounded-xl bg-void border border-slate-800 text-[10px] font-mono text-cyan-100 overflow-x-auto">{ESP32_S3_LED_REFERENCE}</pre>
+            </div>
           </div>
         )}
 

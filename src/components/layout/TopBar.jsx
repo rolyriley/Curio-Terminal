@@ -102,7 +102,7 @@ export function TopBar() {
   };
 
   return (
-    <header className={`h-14 shrink-0 border-b backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30 ${
+    <header className={`min-h-14 shrink-0 border-b backdrop-blur-md px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1.5 sm:gap-2 z-30 max-w-full overflow-hidden ${
       sandboxActive ? 'border-amber-400/60 bg-amber-950/20' : 'border-violet-500/20 bg-void/90'
     }`}>
       <div className="flex items-center gap-2 min-w-0">
@@ -221,7 +221,7 @@ export function TopBar() {
           type="button"
           onClick={() => sandboxActions.toggleSandbox()}
           title="Zero-Trace Sandbox (ephemeral RAM-only chat, scratchpad & graph nodes)"
-          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] ${
+          className={`btn !px-2 !py-1.5 cursor-pointer !text-[10px] hidden md:inline-flex ${
             sandboxActive ? '!border-amber-400/75 !bg-amber-500/20 !text-amber-200' : '!text-slate-400'
           }`}
         >
@@ -244,7 +244,7 @@ export function TopBar() {
             else vaultActions.setModal('account');
           }}
           title={offlineState.pendingCount > 0 ? 'Click to retry queued offline sync writes' : 'Firebase Cloud Sync & Account'}
-          className="btn !py-1.5 cursor-pointer"
+          className="btn !py-1.5 !px-2 sm:!px-3 cursor-pointer"
         >
           <span className={`w-2 h-2 rounded-full ${pillDot}`} />
           <span className="hidden sm:inline">{pillLabel}</span>
@@ -255,7 +255,7 @@ export function TopBar() {
           onClick={() => vaultActions.setModal('scratch-inbox')}
           title="Scratch Inbox (Alt+N)"
           aria-label="Open Scratch Inbox"
-          className="btn !px-2 !py-1.5 relative cursor-pointer"
+          className="btn !px-2 !py-1.5 relative cursor-pointer hidden md:inline-flex"
         >
           <span className="text-[11px]">📥</span>
           {pendingInbox > 0 && (
@@ -269,7 +269,7 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.setModal('timer')}
           title={timer.mode === 'exam' ? 'Exam Pace Timer' : 'Focus Sprint Timer'}
-          className="btn !py-1.5 cursor-pointer"
+          className="btn !py-1.5 !px-2 sm:!px-3 cursor-pointer"
         >
           <span className={`w-2 h-2 rounded-full ${timer.running ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
           <span>
@@ -282,7 +282,7 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.setScratchpadOpen()}
           title="Blank-Sheet Scratchpad"
-          className="btn !px-2 !py-1.5 cursor-pointer"
+          className="btn !px-2 !py-1.5 cursor-pointer hidden md:inline-flex"
         >
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.4-9.4a2 2 0 112.8 2.8L12 15l-4 1 1-4 8.6-8.4z" />
@@ -293,7 +293,7 @@ export function TopBar() {
           type="button"
           onClick={() => vaultActions.toggleSound()}
           title={profile.soundEnabled ? 'Mute Terminal Audio' : 'Enable Terminal Audio (Muted by default)'}
-          className={`btn !px-2 !py-1.5 cursor-pointer ${profile.soundEnabled ? '!text-cyan-300 !border-cyan-500/45' : '!text-slate-500'}`}
+          className={`btn !px-2 !py-1.5 cursor-pointer hidden md:inline-flex ${profile.soundEnabled ? '!text-cyan-300 !border-cyan-500/45' : '!text-slate-500'}`}
         >
           {profile.soundEnabled ? (
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
@@ -366,7 +366,7 @@ export function TopBar() {
           type="button"
           onClick={() => updateSettings({ ui: { dockOpen: !ui.dockOpen } })}
           title="Toggle Herta AI Terminal"
-          className={`btn !py-1.5 cursor-pointer ${ui.dockOpen ? 'chip-active' : ''}`}
+          className={`btn !py-1.5 cursor-pointer hidden md:inline-flex ${ui.dockOpen ? 'chip-active' : ''}`}
         >
           <span className="text-violet-300">◈</span>
           <span className="hidden md:inline">Herta</span>

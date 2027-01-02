@@ -227,11 +227,11 @@ export function CenterStage() {
         )}
       </div>
 
-      {/* Commute Mode 1-Thumb Bottom Nav */}
+      {/* Commute Mode 1-Thumb Bottom Nav (md+; <768px uses MobileBottomNav) */}
       {workspacePreset === 'commute' && (
         <nav
           aria-label="Commute quick navigation"
-          className="shrink-0 border-t border-violet-500/25 bg-abyss/95 backdrop-blur-md grid grid-cols-4 gap-1 p-1.5"
+          className="hidden md:grid shrink-0 border-t border-violet-500/25 bg-abyss/95 backdrop-blur-md grid-cols-4 gap-1 p-1.5"
         >
           <button
             type="button"

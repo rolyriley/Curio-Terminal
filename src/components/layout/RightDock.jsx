@@ -13,7 +13,7 @@ export function RightDock() {
         className="fixed inset-0 bg-black/60 z-30 xl:hidden"
         onClick={() => updateSettings({ ui: { dockOpen: false } })}
       />
-      <aside className="fixed xl:static inset-y-0 right-0 z-40 w-[92vw] max-w-96 xl:w-96 shrink-0 flex flex-col border-l border-violet-500/20 bg-abyss/95 xl:bg-abyss/75 backdrop-blur-xl h-full overflow-hidden">
+      <aside className="fixed xl:static inset-y-0 right-0 z-40 w-screen md:w-96 max-w-full xl:w-96 shrink-0 flex flex-col border-l border-violet-500/20 bg-abyss/95 xl:bg-abyss/75 backdrop-blur-xl h-[100dvh] xl:h-full overflow-hidden pb-[env(safe-area-inset-bottom)] xl:pb-0">
         <HertaDock />
       </aside>
     </>

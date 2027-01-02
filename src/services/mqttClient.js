@@ -155,3 +155,12 @@ export function publishHeartbeatPing(topic = 'esp32/ping', payload = JSON.string
     client.publish(String(topic), String(payload), { qos: 0, retain: false }, (err) => resolve(!err));
   });
 }
+
+/** Publishes throttled read-only Curio Deck LED state JSON (`curio/deck/state`). */
+export function publishDeckState(payload, topic = 'curio/deck/state') {
+  return new Promise((resolve) => {
+    if (!client || !client.connected) return resolve(false);
+    const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    client.publish(String(topic), body, { qos: 0, retain: false }, (err) => resolve(!err));
+  });
+}

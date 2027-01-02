@@ -273,9 +273,10 @@ export function KnowledgeGraphView({ onOpenModel }) {
   }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade]);
 
   const paintPointerArea = useCallback((node, color, ctx) => {
+    const isTouch = typeof window !== 'undefined' && window.innerWidth < 768;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(node.x, node.y, getRadius(node) + 5, 0, Math.PI * 2);
+    ctx.arc(node.x, node.y, getRadius(node) + (isTouch ? 14 : 6), 0, Math.PI * 2);
     ctx.fill();
   }, []);
 

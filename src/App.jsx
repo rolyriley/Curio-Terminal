@@ -32,6 +32,8 @@ import { AmbientMixerPopover } from './components/modals/AmbientMixerPopover.jsx
 import { TrashModal } from './components/modals/TrashModal.jsx';
 import { ShortcutModal } from './components/modals/ShortcutModal.jsx';
 import { ShowcaseViewer } from './components/showcase/ShowcaseViewer.jsx';
+import { CurioDeckView } from './components/deck/CurioDeckView.jsx';
+import { MobileBottomNav } from './components/layout/MobileBottomNav.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { settingsStore } from './services/settings.js';
 import { testGeminiConnection, listAvailableModels } from './services/herta/client.js';
@@ -61,6 +63,7 @@ import { updateSettings } from './services/settings.js';
 export default function App() {
   const sandboxActive = useStore(sandboxStore, (s) => s.active);
   const showcaseMode = useStore(vaultStore, (s) => s.showcaseMode);
+  const deckMode = useStore(vaultStore, (s) => s.deckMode);
   const workspacePreset = useStore(settingsStore, (s) => s.workspacePreset || 'workbench');
   const theme = useStore(settingsStore, (s) => s.theme || 'default');
 
@@ -76,6 +79,9 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       if (params.get('showcase') === '1') {
         vaultActions.openShowcase();
+      }
+      if (params.get('deck') === '1') {
+        vaultActions.openDeck();
       }
       if (params.get('share_target') === '1') {
         const shared = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n');
@@ -200,6 +206,15 @@ export default function App() {
     );
   }
 
+  if (deckMode) {
+    return (
+      <>
+        <CurioDeckView />
+        <ToastStack />
+      </>
+    );
+  }
+
   return (
     <>
       <div className={`no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200 ${
@@ -211,6 +226,7 @@ export default function App() {
           <CenterStage />
           <RightDock />
         </div>
+        <MobileBottomNav />
 
         <InspectModal onOpenModel={labActions.openModelForCurio} />
         <AccountModal />

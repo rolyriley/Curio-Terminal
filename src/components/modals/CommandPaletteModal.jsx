@@ -458,6 +458,16 @@ export function CommandPaletteModal() {
         badge: '?',
         run: () => vaultActions.setModal('shortcuts'),
       },
+      {
+        id: 'act-open-deck',
+        group: 'Ergonomics',
+        icon: '🖥',
+        title: 'Open Curio Deck Kiosk Mode (?deck=1)',
+        subtitle: '4:3 / 16:9 distraction-free desk display + ESP32-S3 LED bridge',
+        keywords: ['deck', 'kiosk', 'ipad', 'display', 'led', 'ws2812b', 'esp32'],
+        badge: 'DECK',
+        run: closeAnd(() => vaultActions.openDeck()),
+      },
     ];
 
     const groups = getAvailableModelGroups(settings);
