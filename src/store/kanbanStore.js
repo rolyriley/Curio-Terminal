@@ -1,6 +1,8 @@
 import { createStore } from './createStore.js';
 import { createCollectionStorage } from '../services/collectionStorage.js';
 import { uid } from '../lib/schema.js';
+import { trashActions } from './trashStore.js';
+import { vaultActions } from './vaultStore.js';
 
 export const KANBAN_COLUMNS = ['backlog', 'doing', 'done'];
 
@@ -72,7 +74,7 @@ export const kanbanActions = {
     const clean = normalizeCard({ ...card, updatedAt: Date.now() });
     if (!clean) return null;
     storage.saveItem(clean);
-    kanbanStore.setState((s) => ({ cards: [clean, ...s.cards.filter((c) => c.id !== clean.id)] }));
+    kanbanStore.setState((s) => ({ cards: [clean, ...s.cards.filter((x) => x.id !== clean.id)] }));
     return clean;
   },
 
@@ -80,6 +82,14 @@ export const kanbanActions = {
     const target = kanbanStore.getState().cards.find((c) => c.id === id) || null;
     storage.deleteItem(id);
     kanbanStore.setState((s) => ({ cards: s.cards.filter((c) => c.id !== id) }));
+    if (target) {
+      const entry = trashActions.softDelete('kanban', target, target.title);
+      vaultActions.toast(`Moved "${target.title}" to Trash.`, 'info', {
+        durationMs: 5000,
+        actionLabel: 'Undo',
+        onAction: () => entry && trashActions.restore(entry.trashId),
+      });
+    }
     return target;
   },
 
@@ -89,3 +99,5 @@ export const kanbanActions = {
     return clean;
   },
 };
+
+trashActions.registerRestoreHandler('kanban', (card) => kanbanActions.restoreCard(card));

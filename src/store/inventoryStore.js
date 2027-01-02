@@ -2,6 +2,8 @@ import { createStore } from './createStore.js';
 import { inventoryStorage } from '../services/inventory/inventoryStorage.js';
 import { normalizeInventoryItem, sortInventoryItems } from '../services/inventory/inventoryModel.js';
 import { uid } from '../lib/schema.js';
+import { trashActions } from './trashStore.js';
+import { vaultActions } from './vaultStore.js';
 
 export const inventoryStore = createStore({
   items: [],
@@ -61,7 +63,18 @@ export const inventoryActions = {
 
   deleteItem(id) {
     if (!id) return;
+    const removed = inventoryStore.getState().items.find((x) => x.id === id) || null;
     inventoryStore.setState((s) => ({ items: s.items.filter((x) => x.id !== id) }));
     inventoryStorage.deleteItem(id);
+    if (removed) {
+      const entry = trashActions.softDelete('part', removed, removed.name);
+      vaultActions.toast(`Moved "${removed.name}" to Trash.`, 'info', {
+        durationMs: 5000,
+        actionLabel: 'Undo',
+        onAction: () => entry && trashActions.restore(entry.trashId),
+      });
+    }
   },
 };
+
+trashActions.registerRestoreHandler('part', (part) => inventoryActions.addItem(part));

@@ -308,6 +308,49 @@ export function TopBar() {
 
         <button
           type="button"
+          onClick={() => {
+            const cur = settingsStore.getState().theme || 'default';
+            const order = ['default', 'amber', 'daylight'];
+            const next = order[(order.indexOf(cur) + 1) % order.length];
+            updateSettings({ theme: next });
+            const names = { default: 'Herta Terminal', amber: 'Warm Amber Night', daylight: 'High-Contrast Daylight' };
+            vaultActions.toast(`Theme: ${names[next]}`, 'info');
+          }}
+          title="Switch Eye-Care Theme (Default / Warm Amber / Daylight)"
+          className="btn !px-2 !py-1.5 cursor-pointer hidden lg:inline-flex"
+        >
+          <span className="text-[11px]">◐</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => vaultActions.setModal('ambient')}
+          title="Ambient Focus Mixer (Brown / Pink / Soft Rain)"
+          className="btn !px-2 !py-1.5 cursor-pointer hidden lg:inline-flex"
+        >
+          <span className="text-[11px]">🎧</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => vaultActions.setModal('trash')}
+          title="Trash Bin (Restore soft-deleted items)"
+          className="btn !px-2 !py-1.5 cursor-pointer hidden lg:inline-flex"
+        >
+          <span className="text-[11px]">🗑</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => vaultActions.setModal('shortcuts')}
+          title="Keyboard Shortcuts (?)"
+          className="btn !px-2 !py-1.5 cursor-pointer hidden lg:inline-flex text-[11px] font-mono"
+        >
+          ?
+        </button>
+
+        <button
+          type="button"
           onClick={() => vaultActions.setModal('settings')}
           title="Settings (LLM Providers, Failover & MQTT)"
           className="btn !px-2 !py-1.5 relative cursor-pointer"

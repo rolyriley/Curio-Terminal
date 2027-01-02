@@ -28,6 +28,9 @@ import { ShowcaseExportModal } from './components/modals/ShowcaseExportModal.jsx
 import { FormulaDrawerModal } from './components/modals/FormulaDrawerModal.jsx';
 import { CalculatorModal } from './components/modals/CalculatorModal.jsx';
 import { CodeScratchpadModal } from './components/workshop/CodeScratchpadModal.jsx';
+import { AmbientMixerPopover } from './components/modals/AmbientMixerPopover.jsx';
+import { TrashModal } from './components/modals/TrashModal.jsx';
+import { ShortcutModal } from './components/modals/ShortcutModal.jsx';
 import { ShowcaseViewer } from './components/showcase/ShowcaseViewer.jsx';
 import { ExamPaceStrip } from './components/layout/ExamPaceStrip.jsx';
 import { settingsStore } from './services/settings.js';
@@ -48,6 +51,10 @@ import { pastPaperActions } from './store/pastPaperStore.js';
 import { dfmActions } from './store/dfmStore.js';
 import { spoolActions } from './store/spoolStore.js';
 import { kanbanActions } from './store/kanbanStore.js';
+import { shortcutActions } from './store/shortcutStore.js';
+import { onTimerComplete } from './store/timerStore.js';
+import { fadeOutAmbient } from './lib/ambientAudio.js';
+import { eventMatchesCombo } from './lib/shortcuts.js';
 import { hertaActions } from './store/hertaStore.js';
 import { updateSettings } from './services/settings.js';
 
@@ -55,12 +62,28 @@ export default function App() {
   const sandboxActive = useStore(sandboxStore, (s) => s.active);
   const showcaseMode = useStore(vaultStore, (s) => s.showcaseMode);
   const workspacePreset = useStore(settingsStore, (s) => s.workspacePreset || 'workbench');
+  const theme = useStore(settingsStore, (s) => s.theme || 'default');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove('theme-amber', 'theme-daylight');
+    if (theme === 'amber') root.classList.add('theme-amber');
+    else if (theme === 'daylight') root.classList.add('theme-daylight');
+  }, [theme]);
 
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get('showcase') === '1') {
         vaultActions.openShowcase();
+      }
+      if (params.get('share_target') === '1') {
+        const shared = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n');
+        if (shared) {
+          inboxActions.addItem({ text: shared, source: 'share_target' });
+          vaultActions.toast('Shared note saved to Scratch Inbox.', 'success');
+        }
+        window.history.replaceState({}, '', window.location.pathname);
       }
     } catch { /* ignore URL parse error */ }
     vaultActions.boot();
@@ -79,35 +102,37 @@ export default function App() {
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();
+    const unsubTimer = onTimerComplete(() => fadeOutAmbient(2.2));
+    return () => unsubTimer();
   }, []);
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+      if (eventMatchesCombo(e, shortcutActions.getCombo('commandPalette') || 'Ctrl+K')) {
         e.preventDefault();
         const cur = vaultStore.getState().modal;
         vaultActions.setModal(cur === 'command-palette' ? null : 'command-palette');
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || '').toLowerCase() === 'n') {
+      if (eventMatchesCombo(e, shortcutActions.getCombo('scratchInbox') || 'Alt+N')) {
         e.preventDefault();
         const cur = vaultStore.getState().modal;
         vaultActions.setModal(cur === 'scratch-inbox' ? null : 'scratch-inbox');
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || '').toLowerCase() === 'f') {
+      if (eventMatchesCombo(e, shortcutActions.getCombo('formulas') || 'Alt+F')) {
         e.preventDefault();
         const cur = vaultStore.getState().modal;
         vaultActions.setModal(cur === 'formulas' ? null : 'formulas');
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || '').toLowerCase() === 'c') {
+      if (eventMatchesCombo(e, shortcutActions.getCombo('calculator') || 'Alt+C')) {
         e.preventDefault();
         const cur = vaultStore.getState().modal;
         vaultActions.setModal(cur === 'calculator' ? null : 'calculator');
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'Space') {
+      if (eventMatchesCombo(e, shortcutActions.getCombo('ptt') || 'Alt+Space')) {
         const el = document.activeElement;
         const tag = el?.tagName;
         const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el?.isContentEditable);
@@ -148,8 +173,15 @@ export default function App() {
         vaultActions.setScratchpadOpen(false);
         return;
       }
-      const tag = document.activeElement?.tagName;
-      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const el = document.activeElement;
+      const tag = el?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el?.isContentEditable);
+      if (!inInput && eventMatchesCombo(e, shortcutActions.getCombo('shortcutHelp') || '?')) {
+        e.preventDefault();
+        const cur = vaultStore.getState().modal;
+        vaultActions.setModal(cur === 'shortcuts' ? null : 'shortcuts');
+        return;
+      }
       if (e.key === '/' && !inInput && vaultStore.getState().centerTab === 'vault') {
         e.preventDefault();
         document.getElementById('vault-search')?.focus();
@@ -205,6 +237,9 @@ export default function App() {
         <FormulaDrawerModal />
         <CalculatorModal />
         <CodeScratchpadModal />
+        <AmbientMixerPopover />
+        <TrashModal />
+        <ShortcutModal />
         <ExamPaceStrip />
         <GlobalPasteRouter />
         <ToastStack />

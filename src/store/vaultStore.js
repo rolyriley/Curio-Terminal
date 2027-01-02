@@ -8,6 +8,7 @@ import { playSFX, setAudioEnabled } from '../lib/audio.js';
 import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
 import { computeSmoothedSchedule } from '../lib/decayForecast.js';
 import { reviewLogActions } from './reviewLogStore.js';
+import { trashActions } from './trashStore.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -231,6 +232,7 @@ export const vaultActions = {
   },
 
   deleteCurio(id) {
+    const removed = get().curios.find((c) => c.id === id) || null;
     const updatedOthers = [];
     const next = get().curios
       .filter((c) => c.id !== id)
@@ -248,7 +250,16 @@ export const vaultActions = {
     }));
     CloudSync.deleteCurio(id);
     updatedOthers.forEach((c) => CloudSync.saveCurio(c));
-    toast('Curio removed.', 'info');
+    if (removed) {
+      const entry = trashActions.softDelete('curio', removed, removed.title);
+      toast(`Moved "${removed.title}" to Trash.`, 'info', {
+        durationMs: 5000,
+        actionLabel: 'Undo',
+        onAction: () => entry && trashActions.restore(entry.trashId),
+      });
+    } else {
+      toast('Curio removed.', 'info');
+    }
   },
 
   togglePinCurio(id) {
@@ -528,3 +539,10 @@ export const vaultActions = {
     });
   },
 };
+
+trashActions.registerRestoreHandler('curio', (raw) => {
+  const curio = normalizeCurio({ ...raw, updatedAt: Date.now() });
+  if (!curio?.id) return;
+  set((s) => ({ curios: [curio, ...s.curios.filter((c) => c.id !== curio.id)].sort(byCreatedDesc) }));
+  CloudSync.saveCurio(curio);
+});
