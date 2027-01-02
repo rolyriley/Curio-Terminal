@@ -4,10 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
-  createHologramMaterial, createSolidMaterial, createWireframeMaterial,
+  createHologramMaterial, createSolidMaterial, createClayMaterial, createWireframeMaterial,
   applyRenderMode, applyClippingToGroup, computeGeometryMeta,
 } from './hologramMaterial.js';
 import { computeClipCoordinate, measureDistanceMm, DEFAULT_BUILD_VOLUME } from '../../lib/labGeometry.js';
+import { detectOpenEdges } from '../../lib/stlTopology.js';
 import { labActions } from '../../store/labStore.js';
 
 function disposeObjectTree(obj, sharedSet) {
@@ -143,6 +144,10 @@ export function ThreeViewport({
   buildEnvelope = DEFAULT_BUILD_VOLUME,
   envelopeExceeds = false,
   measureMode = false,
+  showOpenEdges = false,
+  pinMode = false,
+  pins = [],
+  onDropPin = null,
   measureClearTick = 0,
 }) {
   const hostRef = useRef(null);
@@ -157,6 +162,12 @@ export function ThreeViewport({
   clipPercentRef.current = clipPercent;
   const measureModeRef = useRef(measureMode);
   measureModeRef.current = measureMode;
+  const pinModeRef = useRef(pinMode);
+  pinModeRef.current = pinMode;
+  const onDropPinRef = useRef(onDropPin);
+  onDropPinRef.current = onDropPin;
+  const showOpenEdgesRef = useRef(showOpenEdges);
+  showOpenEdgesRef.current = showOpenEdges;
   const modelNameRef = useRef(model?.name || '');
   modelNameRef.current = model?.name || '';
   const modelMetaRef = useRef(model?.meta || null);
@@ -320,9 +331,17 @@ export function ThreeViewport({
     const measureGroup = new THREE.Group();
     scene.add(measureGroup);
 
+    const openEdgesGroup = new THREE.Group();
+    openEdgesGroup.visible = Boolean(showOpenEdgesRef.current);
+    scene.add(openEdgesGroup);
+
+    const pinsGroup = new THREE.Group();
+    scene.add(pinsGroup);
+
     const sharedMats = {
       hologram: createHologramMaterial(),
       solid: createSolidMaterial(),
+      clay: createClayMaterial(),
       wireframe: createWireframeMaterial(),
       rev1Diff: new THREE.MeshBasicMaterial({
         color: 0xf43f5e,
@@ -369,7 +388,7 @@ export function ThreeViewport({
       armRigGroup: null,
       armJoints: null,
       modelBounds: null,
-      clipPlane, clipVisual, envelopeGroup, measureGroup, measurePoints: [],
+      clipPlane, clipVisual, envelopeGroup, measureGroup, openEdgesGroup, pinsGroup, measurePoints: [],
       fitCamera,
     };
     stateRef.current = st;
@@ -387,12 +406,12 @@ export function ThreeViewport({
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
-    // 2-Point Distance Ruler raycast click handling (ignore OrbitControls drags >= 5px)
+    // 2-Point Distance Ruler & Spatial Pin raycast click handling (ignore OrbitControls drags >= 5px)
     const raycaster = new THREE.Raycaster();
     const pointerDown = { x: 0, y: 0, active: false };
 
     const onPointerDown = (e) => {
-      if (e.button !== 0 || !measureModeRef.current || readOnly) {
+      if (e.button !== 0 || (!measureModeRef.current && !pinModeRef.current) || readOnly) {
         pointerDown.active = false;
         return;
       }
@@ -402,7 +421,7 @@ export function ThreeViewport({
     };
 
     const onPointerUp = (e) => {
-      if (!pointerDown.active || !measureModeRef.current || !st.rootGroup || readOnly) return;
+      if (!pointerDown.active || (!measureModeRef.current && !pinModeRef.current) || !st.rootGroup || readOnly) return;
       pointerDown.active = false;
       if (Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) >= 5) return;
 
@@ -419,7 +438,14 @@ export function ThreeViewport({
       ));
       if (!validHit) return;
 
+      const round2 = (n) => Math.round(n * 100) / 100;
       const pt = validHit.point.clone();
+
+      if (pinModeRef.current) {
+        onDropPinRef.current?.({ x: round2(pt.x), y: round2(pt.y), z: round2(pt.z) });
+        return;
+      }
+
       if (st.measurePoints.length >= 2) {
         st.measurePoints = [pt];
       } else {
@@ -427,7 +453,6 @@ export function ThreeViewport({
       }
       rebuildMeasurementVisuals(st);
 
-      const round2 = (n) => Math.round(n * 100) / 100;
       const plainPts = st.measurePoints.map((v) => ({ x: round2(v.x), y: round2(v.y), z: round2(v.z) }));
       const result = plainPts.length === 2 ? measureDistanceMm(plainPts[0], plainPts[1]) : null;
       labActions.setMeasureState(plainPts, result);
@@ -565,8 +590,11 @@ export function ThreeViewport({
       clearGroup(clipVisual);
       clearGroup(envelopeGroup);
       clearGroup(measureGroup);
+      clearGroup(openEdgesGroup);
+      clearGroup(pinsGroup);
       sharedMats.hologram.dispose();
       sharedMats.solid.dispose();
+      sharedMats.clay.dispose();
       sharedMats.wireframe.dispose();
       sharedMats.rev1Diff.dispose();
       sharedMats.rev2Diff.dispose();
@@ -597,6 +625,7 @@ export function ThreeViewport({
       }
       st.measurePoints = [];
       clearGroup(st.measureGroup);
+      clearGroup(st.openEdgesGroup);
     };
 
     if (!model || !buffer) {
@@ -626,6 +655,55 @@ export function ThreeViewport({
       st.scene.add(wrapper);
       wrapper.updateMatrixWorld(true);
       st.modelBounds = new THREE.Box3().setFromObject(wrapper);
+
+      // Scan triangle edges across meshes for open boundaries / non-manifold holes
+      let openEdgeCount = 0;
+      let boundaryEdgeCount = 0;
+      let nonManifoldEdgeCount = 0;
+      const allSegs = [];
+      const tmpV = new THREE.Vector3();
+      wrapper.traverse((child) => {
+        if (!child.isMesh || !child.geometry?.attributes?.position) return;
+        const posAttr = child.geometry.attributes.position;
+        const worldPos = new Float32Array(posAttr.count * 3);
+        for (let vi = 0; vi < posAttr.count; vi += 1) {
+          tmpV.fromBufferAttribute(posAttr, vi).applyMatrix4(child.matrixWorld);
+          worldPos[vi * 3] = tmpV.x;
+          worldPos[vi * 3 + 1] = tmpV.y;
+          worldPos[vi * 3 + 2] = tmpV.z;
+        }
+        const idxArr = child.geometry.index ? child.geometry.index.array : null;
+        const res = detectOpenEdges(worldPos, idxArr, 1e-3);
+        openEdgeCount += res.openEdgeCount;
+        boundaryEdgeCount += res.boundaryEdgeCount;
+        nonManifoldEdgeCount += res.nonManifoldEdgeCount;
+        if (res.segmentPositions.length > 0) allSegs.push(res.segmentPositions);
+      });
+      if (allSegs.length > 0) {
+        const totalLen = allSegs.reduce((acc, a) => acc + a.length, 0);
+        const merged = new Float32Array(totalLen);
+        let cursor = 0;
+        allSegs.forEach((a) => {
+          merged.set(a, cursor);
+          cursor += a.length;
+        });
+        const edgeGeo = new THREE.BufferGeometry();
+        edgeGeo.setAttribute('position', new THREE.BufferAttribute(merged, 3));
+        const edgeMat = new THREE.LineBasicMaterial({ color: 0xff2bd6, depthTest: false, transparent: true, opacity: 0.95 });
+        const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
+        edgeLines.renderOrder = 998;
+        st.openEdgesGroup.add(edgeLines);
+      }
+      st.openEdgesGroup.visible = Boolean(showOpenEdgesRef.current);
+
+      const enrichedMeta = {
+        ...meta,
+        openEdgeCount,
+        boundaryEdgeCount,
+        nonManifoldEdgeCount,
+        isWatertight: openEdgeCount === 0,
+      };
+
       applyRenderMode(wrapper, renderModeRef.current, st.originalMats, st.sharedMats);
       if (compareActiveRef.current) {
         applyMaterialOverride(wrapper, st.sharedMats.rev1Diff);
@@ -633,7 +711,7 @@ export function ThreeViewport({
       wrapper.visible = rev1Visible;
       syncClipPlane(st);
       st.fitCamera(wrapper);
-      if (!readOnly) labActions.reportComputedMeta(model.id, meta);
+      if (!readOnly) labActions.reportComputedMeta(model.id, enrichedMeta);
     };
 
     try {
@@ -883,6 +961,35 @@ export function ThreeViewport({
 
   useEffect(() => {
     const st = stateRef.current;
+    if (st?.openEdgesGroup) st.openEdgesGroup.visible = Boolean(showOpenEdges);
+  }, [showOpenEdges]);
+
+  useEffect(() => {
+    const st = stateRef.current;
+    if (!st?.pinsGroup) return;
+    clearGroup(st.pinsGroup);
+    if (!Array.isArray(pins) || pins.length === 0) return;
+    const size = new THREE.Vector3(40, 40, 40);
+    if (st.modelBounds) st.modelBounds.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z, 10);
+    const radius = Math.max(0.55, Math.min(4.5, maxDim * 0.022));
+    pins.forEach((pin) => {
+      const geo = new THREE.SphereGeometry(radius, 14, 14);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe879f9,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const sphere = new THREE.Mesh(geo, mat);
+      sphere.position.set(Number(pin.x) || 0, Number(pin.y) || 0, Number(pin.z) || 0);
+      sphere.renderOrder = 1000;
+      st.pinsGroup.add(sphere);
+    });
+  }, [pins, model?.id, loadSeq]);
+
+  useEffect(() => {
+    const st = stateRef.current;
     if (resetCameraTick) {
       const target = st?.rootGroup || st?.compareGroup || st?.armRigGroup;
       if (target) st.fitCamera(target);
@@ -892,7 +999,7 @@ export function ThreeViewport({
   return (
     <div
       ref={hostRef}
-      className={`w-full h-full ${measureMode && !readOnly ? 'cursor-crosshair' : ''}`}
+      className={`w-full h-full ${(measureMode || pinMode) && !readOnly ? 'cursor-crosshair' : ''}`}
     />
   );
 }

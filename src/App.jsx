@@ -44,6 +44,7 @@ import { slashMacroActions } from './store/slashMacroStore.js';
 import { objectivesActions } from './store/objectivesStore.js';
 import { formulaActions } from './store/formulaStore.js';
 import { pastPaperActions } from './store/pastPaperStore.js';
+import { dfmActions } from './store/dfmStore.js';
 import { hertaActions } from './store/hertaStore.js';
 import { updateSettings } from './services/settings.js';
 
@@ -69,6 +70,7 @@ export default function App() {
     objectivesActions.boot();
     formulaActions.boot();
     pastPaperActions.boot();
+    dfmActions.boot();
     hertaActions.boot();
     labActions.refreshSavedModels();
     mqttActions.maybeAutoConnect();

@@ -4,11 +4,13 @@ import { labStore, labActions } from '../../store/labStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { hertaStore, hertaActions } from '../../store/hertaStore.js';
 import { replayStore } from '../../store/replayStore.js';
+import { dfmStore, dfmActions } from '../../store/dfmStore.js';
 import { updateSettings } from '../../services/settings.js';
 import { toModelRef } from '../../services/modelStorage.js';
 import { checkBuildEnvelope } from '../../lib/labGeometry.js';
 import { ThreeViewport } from './ThreeViewport.jsx';
 import { TelemetryReplayBar } from '../telemetry/TelemetryReplayBar.jsx';
+import { DfmSuiteDrawer } from './DfmSuiteDrawer.jsx';
 
 const formatBytes = (b) => {
   if (!b) return '0 B';
@@ -42,21 +44,30 @@ export function HologramLabView() {
   const envelopeVisible = useStore(labStore, (s) => s.envelopeVisible);
   const buildEnvelope = useStore(labStore, (s) => s.buildEnvelope);
   const measureMode = useStore(labStore, (s) => s.measureMode);
+  const showOpenEdges = useStore(labStore, (s) => s.showOpenEdges);
+  const pinMode = useStore(labStore, (s) => s.pinMode);
   const measurePoints = useStore(labStore, (s) => s.measurePoints);
   const measureResult = useStore(labStore, (s) => s.measureResult);
   const measureClearTick = useStore(labStore, (s) => s.measureClearTick);
   const loading = useStore(labStore, (s) => s.loading);
   const error = useStore(labStore, (s) => s.error);
   const curios = useStore(vaultStore, (s) => s.curios);
+  const allPins = useStore(dfmStore, (s) => s.pins);
   const isHertaStreaming = useStore(hertaStore, (s) => s.isStreaming);
 
   const [dragging, setDragging] = useState(false);
   const [linkTargetId, setLinkTargetId] = useState('');
   const [sending, setSending] = useState(false);
   const [sendingTri, setSendingTri] = useState(false);
+  const [dfmOpen, setDfmOpen] = useState(false);
   const fileRef = useRef(null);
   const compareFileRef = useRef(null);
   const reattachRef = useRef(null);
+
+  const modelPins = useMemo(
+    () => (activeModel?.name ? allPins.filter((p) => p.modelName === activeModel.name) : []),
+    [allPins, activeModel?.name],
+  );
 
   const activeReplayJoints = replay.active ? (replay.frames[replay.index]?.joints || null) : null;
   const meta = activeModel?.meta;
@@ -162,7 +173,22 @@ export function HologramLabView() {
     }
   };
 
-  const showToolsBar = clipEnabled || envelopeVisible || measureMode || measureResult || Boolean(compareModel);
+  const handleSnapshot = async () => {
+    if (!activeModel) return vaultActions.toast('Load a .stl/.glb model first.', 'warn');
+    const capture = await labActions.captureActiveView();
+    if (!capture) return vaultActions.toast('Could not capture viewport snapshot.', 'error');
+    dfmActions.setSnapshotPreview(capture.dataUrl);
+    hertaActions.stageAttachments([{
+      id: `snap_${Date.now()}`,
+      name: `${activeModel.name}-snapshot.png`,
+      mimeType: 'image/png',
+      dataUrl: capture.dataUrl,
+      base64: capture.base64,
+    }]);
+    vaultActions.toast('Snapshot saved to Herta strip & DFM preview (RAM-only).', 'success');
+  };
+
+  const showToolsBar = clipEnabled || envelopeVisible || measureMode || pinMode || measureResult || Boolean(compareModel);
 
   return (
     <div
@@ -175,12 +201,12 @@ export function HologramLabView() {
       <div className="shrink-0 z-10 p-2.5 border-b border-violet-500/20 bg-abyss/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex items-center bg-void rounded-lg p-0.5 border border-slate-800">
-            {[['solid', 'Solid'], ['wireframe', 'Wireframe'], ['hologram', 'Hologram']].map(([k, lbl]) => (
+            {[['solid', 'Solid'], ['clay', 'Clay'], ['wireframe', 'Wire'], ['hologram', 'Holo']].map(([k, lbl]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => labActions.setRenderMode(k)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                className={`px-2 py-1 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
                   renderMode === k ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50' : 'text-slate-400 hover:text-white border border-transparent'
                 }`}
               >
@@ -194,7 +220,23 @@ export function HologramLabView() {
           <button type="button" onClick={() => labActions.toggleEnvelope()} className={`btn !py-1 !text-[10px] cursor-pointer ${envelopeVisible ? (envelopeExceeds ? 'btn-danger' : 'chip-active') : ''}`}>
             Bed{envelopeVisible && envelopeExceeds ? ' !' : ''}
           </button>
-          <button type="button" onClick={() => labActions.toggleMeasureMode()} className={`btn !py-1 !text-[10px] cursor-pointer ${measureMode ? '!border-amber-400/65 !bg-amber-500/15 !text-amber-200' : ''}`}>Measure</button>
+          <button type="button" onClick={() => labActions.toggleMeasureMode()} className={`btn !py-1 !text-[10px] cursor-pointer ${measureMode ? '!border-amber-400/65 !bg-amber-500/15 !text-amber-200' : ''}`}>Caliper</button>
+          <button
+            type="button"
+            onClick={() => labActions.toggleOpenEdges()}
+            title="Highlight open / non-manifold STL edges in magenta"
+            className={`btn !py-1 !text-[10px] cursor-pointer ${showOpenEdges ? '!border-fuchsia-400 !bg-fuchsia-500/20 !text-fuchsia-200' : ''}`}
+          >
+            Holes{meta?.openEdgeCount > 0 ? ` (${meta.openEdgeCount})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => labActions.togglePinMode()}
+            title="Click mesh to drop numbered spatial pin annotation"
+            className={`btn !py-1 !text-[10px] cursor-pointer ${pinMode ? '!border-fuchsia-400 !bg-fuchsia-500/20 !text-fuchsia-100' : ''}`}
+          >
+            Pin{modelPins.length > 0 ? ` (${modelPins.length})` : ''}
+          </button>
           <button type="button" onClick={() => labActions.triggerResetCamera()} className="btn !py-1 !text-[10px] cursor-pointer">Reset</button>
         </div>
 
@@ -208,6 +250,21 @@ export function HologramLabView() {
             {compareModel ? 'Replace Rev 2' : 'Compare Rev'}
           </button>
           <button type="button" onClick={() => labActions.loadCalibrationSample()} className="btn !py-1 !text-[10px] cursor-pointer">Load Sample</button>
+          <button
+            type="button"
+            onClick={() => setDfmOpen((v) => !v)}
+            className={`btn !py-1 !text-[10px] cursor-pointer ${dfmOpen ? 'chip-active' : '!border-violet-500/40 !text-violet-200'}`}
+          >
+            📋 DFM Suite
+          </button>
+          <button
+            type="button"
+            onClick={handleSnapshot}
+            disabled={!activeModel}
+            className="btn !py-1 !text-[10px] !border-emerald-500/40 !text-emerald-200 cursor-pointer"
+          >
+            📸 Snapshot
+          </button>
           {activeModel && curios.length > 0 && (
             <div className="flex items-center gap-1">
               <select
@@ -340,7 +397,7 @@ export function HologramLabView() {
 
           {(measureMode || measureResult) && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-amber-300 font-bold uppercase">Ruler</span>
+              <span className="text-amber-300 font-bold uppercase">Caliper</span>
               {measureResult ? (
                 <span className="text-white">
                   <strong className="text-amber-300">{measureResult.distanceMm} mm</strong>{' '}
@@ -360,6 +417,13 @@ export function HologramLabView() {
                   Clear
                 </button>
               )}
+            </div>
+          )}
+
+          {pinMode && (
+            <div className="flex items-center gap-2 text-fuchsia-200">
+              <span className="font-bold uppercase">Pin Mode</span>
+              <span className="text-slate-300">Click anywhere on mesh to drop numbered note pin</span>
             </div>
           )}
         </div>
@@ -423,6 +487,17 @@ export function HologramLabView() {
             buildEnvelope={buildEnvelope}
             envelopeExceeds={envelopeExceeds}
             measureMode={measureMode}
+            showOpenEdges={showOpenEdges}
+            pinMode={pinMode}
+            pins={modelPins}
+            onDropPin={(coords) => {
+              if (!activeModel?.name) return;
+              const added = dfmActions.addPin({ modelName: activeModel.name, ...coords });
+              if (added) {
+                setDfmOpen(true);
+                vaultActions.toast(`Dropped Pin #${added.number} at [${added.x}, ${added.y}, ${added.z}] mm`, 'success');
+              }
+            }}
             measureClearTick={measureClearTick}
           />
         ) : (
@@ -435,7 +510,7 @@ export function HologramLabView() {
                 <span className="hud-label text-cyan-300">Holographic Engineering Lab</span>
                 <h2 className="text-lg font-extrabold text-white">Drop CAD Mesh (.STL / .GLB / .GLTF)</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Fusion 360 exports load strictly in your browser (IndexedDB). Inspect cross-sections, revision diffs, print-bed build volume, 2-point measurements, Black-Box CSV replays, and send tri-view snapshots to Herta for DFM critique.
+                  Fusion 360 exports load strictly in your browser (IndexedDB). Inspect cross-sections, open edges, clay shader, spatial pins, build-plate fit, caliper measurements, and DFM print logs.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
@@ -463,6 +538,11 @@ export function HologramLabView() {
                   <span>{meta.vertices.toLocaleString()} verts</span>
                   <span>{formatBytes(activeModel.sizeBytes)}</span>
                 </div>
+                {typeof meta.isWatertight === 'boolean' && (
+                  <div className={`text-[10px] font-bold ${meta.isWatertight ? 'text-emerald-300' : 'text-fuchsia-300'}`}>
+                    {meta.isWatertight ? '● Watertight manifold' : `▲ ${meta.openEdgeCount} open/non-manifold edge${meta.openEdgeCount === 1 ? '' : 's'}`}
+                  </div>
+                )}
                 {envelopeVisible && envelopeExceeds && (
                   <div className="pt-1 text-[10px] text-rose-300 font-bold">
                     ⚠ Exceeds {buildEnvelope.x}×{buildEnvelope.y}×{buildEnvelope.z} mm ({envelopeCheck.exceededAxes.join('/')})
@@ -510,6 +590,8 @@ export function HologramLabView() {
           ))}
         </div>
       )}
+
+      <DfmSuiteDrawer open={dfmOpen} onClose={() => setDfmOpen(false)} activeModelName={activeModel?.name || ''} />
     </div>
   );
 }

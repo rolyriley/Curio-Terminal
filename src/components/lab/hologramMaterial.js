@@ -67,6 +67,14 @@ export function createSolidMaterial() {
   });
 }
 
+export function createClayMaterial() {
+  return new THREE.MeshStandardMaterial({
+    color: 0xcfc7bc,
+    metalness: 0.03,
+    roughness: 0.92,
+  });
+}
+
 export function createWireframeMaterial() {
   return new THREE.MeshBasicMaterial({
     color: 0x22d3ee,
@@ -87,6 +95,8 @@ export function applyRenderMode(rootGroup, mode, originalMaterialsMap, sharedMat
       child.material = sharedMats.hologram;
     } else if (mode === 'wireframe') {
       child.material = sharedMats.wireframe;
+    } else if (mode === 'clay' && sharedMats.clay) {
+      child.material = sharedMats.clay;
     } else {
       child.material = originalMaterialsMap.get(child.uuid) || sharedMats.solid;
     }
@@ -111,6 +121,7 @@ export function applyClippingToGroup(rootGroup, sharedMats, originalSidesMap, { 
     sharedMats.hologram.uniforms.uClipPlane.value.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
   }
   updateMaterialClip(sharedMats?.solid, originalSidesMap, enabled, plane);
+  updateMaterialClip(sharedMats?.clay, originalSidesMap, enabled, plane);
   updateMaterialClip(sharedMats?.wireframe, originalSidesMap, enabled, plane);
   if (!rootGroup) return;
   rootGroup.traverse((child) => {
