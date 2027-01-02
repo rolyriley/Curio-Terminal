@@ -13,7 +13,15 @@ import {
   loadDesmosApi,
   resetDesmosLoaderForTests,
 } from '../src/services/desmosLoader.js';
-import { desmosStore, normalizeDesmosPlotPayload } from '../src/store/desmosStore.js';
+import {
+  DESMOS_THEME_STORAGE_KEY,
+  desmosStore,
+  desmosActions,
+  loadDesmosTheme,
+  saveDesmosTheme,
+  normalizeDesmosPlotPayload,
+} from '../src/store/desmosStore.js';
+import { settingsStore } from '../src/services/settings.js';
 import { HERTA_INTERACTION_TOOLS, executeHertaTool } from '../src/services/herta/tools.js';
 import {
   toGeminiTools,
@@ -219,4 +227,54 @@ test('Desmos files enforce zero-iframe, destroy() cleanup, and local-only key sa
   assert.equal(/from\s+['"][^'"]*(firebase|firestore|cloudSync)[^'"]*['"]/i.test(loader), false, 'desmosLoader must never import Firebase/Firestore');
   assert.equal(/from\s+['"][^'"]*(firebase|firestore|cloudSync)[^'"]*['"]/i.test(presets), false, 'desmosPresetStorage must never import Firebase/Firestore');
   assert.ok(sw.includes('desmos.com'), 'Service worker must bypass desmos.com');
+});
+
+test('desmosStore: independent Desmos Light/Dark theme persists without altering global settingsStore.theme', () => {
+  assert.equal(DESMOS_THEME_STORAGE_KEY, 'curio.desmos.theme.v1');
+  const storage = createMockStorage();
+  assert.equal(loadDesmosTheme(storage), 'dark');
+  assert.equal(saveDesmosTheme('light', storage), 'light');
+  assert.equal(loadDesmosTheme(storage), 'light');
+  assert.deepEqual(storage.dump(), { 'curio.desmos.theme.v1': 'light' });
+  assert.equal(saveDesmosTheme('invalid-value', storage), 'dark');
+  assert.equal(loadDesmosTheme(storage), 'dark');
+
+  const beforeGlobalTheme = settingsStore.getState().theme;
+  desmosActions.setDesmosTheme('light');
+  assert.equal(desmosStore.getState().desmosTheme, 'light');
+  assert.equal(settingsStore.getState().theme, beforeGlobalTheme);
+  desmosActions.toggleDesmosTheme();
+  assert.equal(desmosStore.getState().desmosTheme, 'dark');
+  assert.equal(settingsStore.getState().theme, beforeGlobalTheme);
+});
+
+test('DesmosPanel exposes independent Light/Dark switcher and decouples from settingsStore.theme', () => {
+  const panel = read('src/components/DesmosPanel.jsx');
+  assert.ok(panel.includes('aria-label="Desmos color mode"'), 'Missing Desmos color mode group');
+  assert.ok(panel.includes('☀ Light'), 'Missing Light mode button');
+  assert.ok(panel.includes('☾ Dark'), 'Missing Dark mode button');
+  assert.ok(panel.includes('data-desmos-theme={desmosTheme}'), 'Missing data-desmos-theme attribute');
+  assert.equal(panel.includes('settingsStore'), false, 'DesmosPanel must not read global settingsStore.theme');
+  assert.ok(panel.includes('invertedColors: isDesmosDark'), 'DesmosPanel must derive invertedColors solely from isDesmosDark');
+});
+
+test('index.css html.theme-daylight overrides Tailwind v4 surface/ink variables and keeps white ink on HALT', () => {
+  const css = read('src/index.css');
+  for (const token of [
+    'html.theme-daylight {',
+    '--color-void: #ffffff;',
+    '--color-abyss: #f1f5f9;',
+    '--color-slate-800: #cbd5e1;',
+    '--color-slate-900: #e2e8f0;',
+    '--color-rose-950: #ffe4e6;',
+    'html.theme-daylight .hud-label',
+    'html.theme-daylight .btn:hover',
+    'html.theme-daylight .chip-active',
+    'html.theme-daylight .bg-rose-700',
+    '[data-desmos-canvas="true"][data-desmos-theme="light"]',
+    '[data-desmos-canvas="true"][data-desmos-theme="dark"]',
+  ]) {
+    assert.ok(css.includes(token), `src/index.css missing required rule/token: ${token}`);
+  }
+  assert.equal(/html\.theme-daylight\s*\{[^}]*--color-white:/s.test(css), false, 'Must never remap --color-white in Daylight theme');
 });

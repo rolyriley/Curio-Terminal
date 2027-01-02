@@ -252,72 +252,194 @@ html.theme-amber {
   background-color: #120d08;
 }
 
+html.theme-daylight {
+  color-scheme: light;
+  --color-void: #ffffff;
+  --color-abyss: #f1f5f9;
+  --color-panel: #ffffff;
+  --color-panel-light: #e2e8f0;
+  --color-slate-950: #e2e8f0;
+  --color-slate-900: #e2e8f0;
+  --color-slate-800: #cbd5e1;
+  --color-slate-700: #94a3b8;
+  --color-violet-950: #ede9fe;
+  --color-cyan-950: #cffafe;
+  --color-emerald-950: #d1fae5;
+  --color-amber-950: #fef3c7;
+  --color-rose-950: #ffe4e6;
+  --color-purple-950: #f3e8ff;
+  --color-slate-100: #0f172a;
+  --color-slate-200: #0f172a;
+  --color-slate-300: #1e293b;
+  --color-slate-400: #475569;
+  --color-slate-500: #475569;
+  --color-slate-600: #334155;
+  --color-cyan-100: #155e75;
+  --color-cyan-200: #0e7490;
+  --color-cyan-300: #0e7490;
+  --color-cyan-400: #0891b2;
+  --color-violet-100: #4c1d95;
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-violet-400: #7c3aed;
+  --color-purple-200: #6b21a8;
+  --color-purple-300: #7e22ce;
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-teal-200: #115e59;
+  --color-teal-300: #0f766e;
+  --color-emerald-100: #065f46;
+  --color-emerald-200: #047857;
+  --color-emerald-300: #047857;
+  --color-amber-100: #78350f;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #b45309;
+  --color-orange-200: #9a3412;
+  --color-orange-300: #c2410c;
+  --color-rose-100: #881337;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-rose-400: #be123c;
+  background-color: #f4f6fa;
+}
 html.theme-daylight body {
   background-color: #f4f6fa;
   background-image:
-    linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+    linear-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
   color: #0f172a;
 }
 html.theme-daylight .glass {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
 }
 html.theme-daylight .glass-strong {
-  background: rgba(255, 255, 255, 0.97);
-  border-color: rgba(15, 23, 42, 0.22);
+  background: rgba(255, 255, 255, 0.98);
+  border-color: #94a3b8;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
 }
-html.theme-daylight .bg-void,
-html.theme-daylight .bg-abyss {
-  background-color: #eef2f7 !important;
+html.theme-daylight .hud-label {
+  color: #5b21b6;
 }
-html.theme-daylight .text-white,
-html.theme-daylight .text-slate-100,
-html.theme-daylight .text-slate-200 {
-  color: #0f172a !important;
-}
-html.theme-daylight .text-slate-300,
-html.theme-daylight .text-slate-400 {
-  color: #334155 !important;
-}
-html.theme-daylight .text-cyan-300,
-html.theme-daylight .text-cyan-200,
-html.theme-daylight .text-cyan-100 {
-  color: #0e7490 !important;
-}
-html.theme-daylight .text-violet-300,
-html.theme-daylight .text-violet-200 {
-  color: #6d28d9 !important;
-}
-html.theme-daylight .text-emerald-300,
-html.theme-daylight .text-emerald-200 {
-  color: #047857 !important;
-}
-html.theme-daylight .text-amber-300,
-html.theme-daylight .text-amber-200 {
-  color: #b45309 !important;
-}
-html.theme-daylight .text-rose-300,
-html.theme-daylight .text-rose-200 {
-  color: #be123c !important;
+html.theme-daylight .corrupted-stripe {
+  background: repeating-linear-gradient(-45deg,
+    rgba(225, 29, 72, 0.07), rgba(225, 29, 72, 0.07) 10px,
+    rgba(255, 255, 255, 0.96) 10px, rgba(255, 255, 255, 0.96) 20px);
 }
 html.theme-daylight .input-hud {
   background: #ffffff;
   color: #0f172a;
-  border-color: rgba(15, 23, 42, 0.24);
+  border-color: #cbd5e1;
+}
+html.theme-daylight .input-hud:focus {
+  border-color: #7c3aed;
+}
+html.theme-daylight .input-hud::placeholder {
+  color: #64748b;
 }
 html.theme-daylight .btn {
   background: #ffffff;
   color: #0f172a;
-  border-color: rgba(15, 23, 42, 0.22);
+  border-color: #cbd5e1;
+}
+html.theme-daylight .btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #7c3aed;
 }
 html.theme-daylight .btn-primary {
   background: linear-gradient(90deg, #7c3aed, #0891b2);
   color: #ffffff !important;
   border-color: transparent;
 }
+html.theme-daylight .btn-primary:hover {
+  filter: brightness(1.06);
+  color: #ffffff !important;
+}
+html.theme-daylight .btn-danger {
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.45);
+  background: rgba(225, 29, 72, 0.08);
+}
+html.theme-daylight .btn-danger:hover {
+  background: rgba(225, 29, 72, 0.16);
+  border-color: rgba(190, 18, 60, 0.7);
+  color: #881337;
+}
+html.theme-daylight .btn-gold {
+  color: #92400e;
+  border-color: rgba(217, 119, 6, 0.5);
+  background: rgba(245, 158, 11, 0.14);
+}
+html.theme-daylight .chip-active {
+  background: rgba(124, 58, 237, 0.14);
+  color: #4c1d95 !important;
+  border-color: rgba(109, 40, 217, 0.55) !important;
+}
+html.theme-daylight .prose-herta pre {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+html.theme-daylight .prose-herta code {
+  background: rgba(124, 58, 237, 0.12);
+  color: #4c1d95;
+}
 html.theme-daylight .rich-math .katex {
   color: #0f172a !important;
+}
+html.theme-daylight ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+html.theme-daylight ::-webkit-scrollbar-thumb:hover {
+  background: #7c3aed;
+}
+html.theme-daylight .text-white {
+  color: #0f172a;
+}
+html.theme-daylight .hover\:text-white:hover,
+html.theme-daylight .hover\:text-slate-100:hover,
+html.theme-daylight .hover\:text-slate-200:hover {
+  color: #0f172a !important;
+}
+html.theme-daylight .hover\:bg-white\/5:hover {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+}
+html.theme-daylight .bg-black\/30 {
+  background-color: rgba(15, 23, 42, 0.08) !important;
+}
+html.theme-daylight .bg-black\/40 {
+  background-color: rgba(15, 23, 42, 0.12) !important;
+}
+html.theme-daylight .bg-amber-500.text-void {
+  color: #0f172a !important;
+}
+/* Preserve pure white ink on solid saturated buttons & safety badges */
+html.theme-daylight .btn-primary,
+html.theme-daylight .btn-primary *,
+html.theme-daylight .bg-rose-700,
+html.theme-daylight .\!bg-rose-700,
+html.theme-daylight .bg-rose-600,
+html.theme-daylight .\!bg-rose-600,
+html.theme-daylight .bg-rose-600\/85,
+html.theme-daylight .\!bg-rose-600\/85,
+html.theme-daylight .bg-amber-600\/90,
+html.theme-daylight .bg-violet-600 {
+  color: #ffffff !important;
+}
+
+/* ===== Desmos-Only Theme Isolation ===== */
+[data-desmos-canvas="true"][data-desmos-theme="light"] {
+  background-color: #ffffff;
+  color-scheme: light;
+}
+[data-desmos-canvas="true"][data-desmos-theme="dark"] {
+  background-color: #0e0e18;
+  color-scheme: dark;
 }
 
 /* ===== Mobile-First Touch & Overflow Guardrails (<768px) ===== */

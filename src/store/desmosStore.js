@@ -2,8 +2,46 @@ import { createStore } from './createStore.js';
 import { vaultStore, vaultActions } from './vaultStore.js';
 import { getDesmosApiKey } from '../services/desmosLoader.js';
 
+export const DESMOS_THEME_STORAGE_KEY = 'curio.desmos.theme.v1';
+
+export function normalizeDesmosTheme(value) {
+  return value === 'light' ? 'light' : 'dark';
+}
+
+function resolveThemeStorage(explicit) {
+  if (explicit) return explicit;
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch { /* ignore restricted storage access */ }
+  return null;
+}
+
+export function loadDesmosTheme(storage) {
+  const s = resolveThemeStorage(storage);
+  if (!s) return 'dark';
+  try {
+    return normalizeDesmosTheme(s.getItem(DESMOS_THEME_STORAGE_KEY));
+  } catch {
+    return 'dark';
+  }
+}
+
+export function saveDesmosTheme(theme, storage) {
+  const normalized = normalizeDesmosTheme(theme);
+  const s = resolveThemeStorage(storage);
+  if (s) {
+    try {
+      s.setItem(DESMOS_THEME_STORAGE_KEY, normalized);
+    } catch { /* ignore quota errors */ }
+  }
+  return normalized;
+}
+
 export const desmosStore = createStore({
   mode: '2d',
+  desmosTheme: loadDesmosTheme(),
   pendingPlot: null,
   lastPlot: null,
   plotSeq: 0,
@@ -60,6 +98,17 @@ export function normalizeDesmosPlotPayload(args = {}) {
 export const desmosActions = {
   setMode(mode) {
     desmosStore.setState({ mode: normalizeDesmosMode(mode) });
+  },
+
+  setDesmosTheme(theme) {
+    const next = saveDesmosTheme(theme);
+    desmosStore.setState({ desmosTheme: next });
+    return next;
+  },
+
+  toggleDesmosTheme() {
+    const cur = desmosStore.getState().desmosTheme || 'dark';
+    return desmosActions.setDesmosTheme(cur === 'dark' ? 'light' : 'dark');
   },
 
   enqueuePlot(payload) {

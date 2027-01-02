@@ -3,7 +3,7 @@ import { useStore } from '../store/createStore.js';
 import { vaultActions } from '../store/vaultStore.js';
 import { hertaActions } from '../store/hertaStore.js';
 import { desmosStore, desmosActions } from '../store/desmosStore.js';
-import { settingsStore, updateSettings } from '../services/settings.js';
+import { updateSettings } from '../services/settings.js';
 import {
   DESMOS_API_KEY_STORAGE_KEY,
   DESMOS_API_VERSION,
@@ -71,8 +71,8 @@ function captureDesmosScreenshot(instance) {
 
 export function DesmosPanel() {
   const mode = useStore(desmosStore, (s) => s.mode);
+  const desmosTheme = useStore(desmosStore, (s) => s.desmosTheme || 'dark');
   const pendingPlot = useStore(desmosStore, (s) => s.pendingPlot);
-  const theme = useStore(settingsStore, (s) => s.theme || 'default');
 
   const [storedKey, setStoredKey] = useState(() => getDesmosApiKey());
   const [useDevFallback, setUseDevFallback] = useState(false);
@@ -81,7 +81,6 @@ export function DesmosPanel() {
   const [editingKey, setEditingKey] = useState(false);
 
   const [degreeMode, setDegreeMode] = useState(false);
-  const [invertOverride, setInvertOverride] = useState(null);
   const [fullscreen, setFullscreen] = useState(false);
 
   const [status, setStatus] = useState('idle'); // idle | loading | ready | error
@@ -100,19 +99,13 @@ export function DesmosPanel() {
   const pendingPresetStateRef = useRef(null);
 
   const activeApiKey = storedKey || (useDevFallback ? DEV_ENV_KEY : '');
-  const autoInverted = theme !== 'daylight';
-  const effectiveInverted = invertOverride === null ? autoInverted : invertOverride;
+  const isDesmosDark = desmosTheme === 'dark';
 
   // Keep localStorage key changes (e.g. from SettingsModal) synced live
   useEffect(() => subscribeDesmosKey((next) => {
     setStoredKey(next);
     if (next) setEditingKey(false);
   }), []);
-
-  // Reset manual Invert override whenever global eye-care theme switches
-  useEffect(() => {
-    setInvertOverride(null);
-  }, [theme]);
 
   // Load saved local presets on mount
   useEffect(() => {
@@ -194,7 +187,7 @@ export function DesmosPanel() {
 
         container.innerHTML = '';
         const instance = Ctor(container, {
-          invertedColors: effectiveInverted,
+          invertedColors: isDesmosDark,
           degreeMode,
           expressions: true,
           keypad: true,
@@ -240,17 +233,17 @@ export function DesmosPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeApiKey, editingKey, mode, reloadNonce]);
 
-  // Push live theme inversion & DEG/RAD setting updates without recreating calculator
+  // Push live Desmos-only Light/Dark theme & DEG/RAD setting updates without recreating calculator
   useEffect(() => {
     const inst = calcRef.current;
     if (!inst || typeof inst.updateSettings !== 'function') return;
     try {
       inst.updateSettings({
-        invertedColors: effectiveInverted,
+        invertedColors: isDesmosDark,
         degreeMode,
       });
     } catch { /* ignore unsupported mode setting */ }
-  }, [effectiveInverted, degreeMode]);
+  }, [isDesmosDark, degreeMode]);
 
   // Apply queued Herta plot if calculator is already mounted in the target mode
   useEffect(() => {
@@ -386,16 +379,37 @@ export function DesmosPanel() {
             {degreeMode ? 'DEG' : 'RAD'}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setInvertOverride((cur) => !(cur === null ? autoInverted : cur))}
-            title="Toggle inverted dark canvas colors"
-            className={`px-2 py-1 rounded-lg text-[11px] font-mono border cursor-pointer ${
-              effectiveInverted ? 'border-violet-400/55 bg-violet-500/15 text-violet-200' : 'border-slate-700 bg-void text-slate-300'
-            }`}
+          <div
+            role="group"
+            aria-label="Desmos color mode"
+            title="Desmos-only Light/Dark theme (independent of Curio Terminal theme)"
+            className="flex items-center bg-void rounded-lg p-0.5 border border-slate-800"
           >
-            {effectiveInverted ? '☾ Invert' : '☀ Light'}
-          </button>
+            <button
+              type="button"
+              aria-pressed={desmosTheme === 'light'}
+              onClick={() => desmosActions.setDesmosTheme('light')}
+              className={`px-2 py-1 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                desmosTheme === 'light'
+                  ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                  : 'text-slate-400 hover:text-white border border-transparent'
+              }`}
+            >
+              ☀ Light
+            </button>
+            <button
+              type="button"
+              aria-pressed={desmosTheme === 'dark'}
+              onClick={() => desmosActions.setDesmosTheme('dark')}
+              className={`px-2 py-1 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
+                desmosTheme === 'dark'
+                  ? 'bg-violet-500/25 text-violet-200 border border-violet-400/50'
+                  : 'text-slate-400 hover:text-white border border-transparent'
+              }`}
+            >
+              ☾ Dark
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -499,12 +513,25 @@ export function DesmosPanel() {
       )}
 
       {/* Main Viewport Area */}
-      <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+      <div
+        data-desmos-canvas="true"
+        data-desmos-theme={desmosTheme}
+        className="relative flex-1 min-h-0 w-full overflow-hidden"
+      >
         {!activeApiKey || editingKey ? (
           <div className="w-full h-full overflow-y-auto flex items-center justify-center p-4">
             <div className="glass-strong hud-corners rounded-2xl w-full max-w-md p-5 space-y-4">
               <div className="space-y-1">
-                <span className="hud-label">Desmos API {DESMOS_API_VERSION}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="hud-label">Desmos API {DESMOS_API_VERSION}</span>
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                    isDesmosDark
+                      ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
+                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  }`}>
+                    Canvas: {isDesmosDark ? '☾ Dark' : '☀ Light'}
+                  </span>
+                </div>
                 <h2 className="text-lg font-extrabold text-white">Connect Personal Desmos Lab</h2>
                 <p className="text-xs text-slate-300 leading-relaxed">
                   Curio lazy-loads the official Desmos Graphing, 3D &amp; Geometry script directly in your browser using your own Personal API key stored strictly in <code className="text-cyan-300">{DESMOS_API_KEY_STORAGE_KEY}</code> (never sent to Firestore or committed to Git).
@@ -574,7 +601,12 @@ export function DesmosPanel() {
           </div>
         ) : (
           <>
-            <div ref={mountRef} className="w-full h-full min-h-[360px]" />
+            <div
+              ref={mountRef}
+              data-desmos-canvas="true"
+              data-desmos-theme={desmosTheme}
+              className="w-full h-full min-h-[360px]"
+            />
 
             {status === 'loading' && (
               <div className="absolute inset-0 bg-void/80 backdrop-blur-sm flex items-center justify-center p-4">
