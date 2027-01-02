@@ -9,6 +9,7 @@ import { isCurioDue } from '../../lib/sm2.js';
 
 const MORE_ITEMS = [
   { id: 'forge', icon: '+', label: 'Forge Curio', action: () => vaultActions.setCenterTab('forge') },
+  { id: 'desmos', icon: '📈', label: 'Desmos Lab', action: () => vaultActions.setCenterTab('desmos') },
   { id: 'analytics', icon: '📊', label: 'Analytics & Papers', action: () => vaultActions.setCenterTab('analytics') },
   { id: 'lab', icon: '🧊', label: '3D Lab', action: () => vaultActions.setCenterTab('lab') },
   { id: 'telemetry', icon: '📡', label: 'Telemetry & Bench', action: () => vaultActions.setCenterTab('telemetry') },

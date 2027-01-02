@@ -18,6 +18,7 @@ import { connectGoogleCalendar, disconnectGoogleCalendar, gcalStore } from '../.
 
 const TAB_COMMANDS = [
   { id: 'tab-graph', group: 'Tabs', icon: '🕸', title: 'Knowledge Graph', subtitle: 'Interactive node map', keywords: ['graph', 'nodes', 'network', 'tab', 'switch'], tab: 'graph' },
+  { id: 'tab-desmos', group: 'Tabs', icon: '📈', title: 'Open Desmos', subtitle: 'Built-in Desmos 2D / 3D / Geometry graphing lab (API v1.12)', keywords: ['desmos', 'graph', 'plot', '2d', '3d', 'geometry', 'math', 'calculator', 'open'], tab: 'desmos' },
   { id: 'tab-lab', group: 'Tabs', icon: '🧊', title: '3D Hologram Lab', subtitle: 'CAD mesh viewer & DFM tools', keywords: ['3d', 'stl', 'glb', 'cad', 'hologram', 'lab', 'tab'], tab: 'lab' },
   { id: 'tab-telemetry', group: 'Tabs', icon: '📡', title: 'Hardware Telemetry', subtitle: 'MQTT bridge & live sensors', keywords: ['mqtt', 'esp32', 'telemetry', 'hardware', 'sensors', 'tab'], tab: 'telemetry' },
   { id: 'tab-vault', group: 'Tabs', icon: '◈', title: 'Vault', subtitle: 'Browse and filter all Curios', keywords: ['vault', 'cards', 'curios', 'list', 'tab'], tab: 'vault' },
@@ -81,6 +82,16 @@ export function CommandPaletteModal() {
             next.localLab.enabled ? 'success' : 'info',
           );
         }),
+      },
+      {
+        id: 'act-desmos-split',
+        group: 'Actions',
+        icon: '📈',
+        title: 'Open Desmos in Split Pane',
+        subtitle: 'Pin Desmos Graphing / 3D / Geometry Lab side-by-side on desktop',
+        keywords: ['desmos', 'split', 'pane', 'graph', 'plot', '2d', '3d', 'geometry'],
+        badge: 'SPLIT',
+        run: closeAnd(() => vaultActions.openSplitPane('desmos')),
       },
       {
         id: 'act-gcal-connect',

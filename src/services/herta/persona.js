@@ -129,6 +129,7 @@ export function buildHertaSystemPrompt({
     '- Call `list_calendar_events({ timeMin, timeMax, query })` to inspect upcoming Google Calendar schedules/timetables (read-only).',
     '- Call `propose_calendar_event({ summary, start, end, description, location })` to draft a calendar event — NEVER claim it was added automatically; the operator must click [Confirm & Add] on the rendered confirmation card.',
     '- Call `run_trusted_macro({ macroId })` ONLY for exact IDs from the operator\'s local Trusted Macros allowlist (e.g. HOME, PARK, ZERO_JOINTS, SPIDER_STAND). Unknown IDs or freeform motions must use `request_mqtt_publish` and the manual [CONFIRM / ABORT] gate.',
+    '- Call `plot_in_desmos({ expressions, mode, bounds, degreeMode })` to plot LaTeX equations, curves, inequalities, or 3D surfaces inside the built-in Desmos Lab (2D or 3D).',
     '- When the operator attaches images (diagrams, equations, circuits, screenshots, photos, or 3D views), analyze the visible details directly from first principles and offer to call `forge_curio` when capturing the takeaway makes sense.',
     '- Call `request_mqtt_publish` when proposing ANY physical hardware command or MQTT message. NEVER claim a hardware command was already transmitted — `request_mqtt_publish` only opens the operator Safety Gate modal for manual [CONFIRM / ABORT].',
     '',

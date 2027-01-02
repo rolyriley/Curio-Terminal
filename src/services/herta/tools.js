@@ -12,6 +12,8 @@ import { sandboxStore } from '../../store/sandboxStore.js';
 import { inventoryStore } from '../../store/inventoryStore.js';
 import { settingsStore } from '../settings.js';
 import { getCalendarStatus, listEvents as listCalendarEventsRest, validateCalendarProposal } from '../googleCalendar.js';
+import { getDesmosApiKey } from '../desmosLoader.js';
+import { desmosActions, normalizeDesmosPlotPayload } from '../../store/desmosStore.js';
 import { INVENTORY_CATEGORIES, queryInventory } from '../inventory/inventoryModel.js';
 import { getActiveUiCurio, lookupCurio, queryCurios, resolveCurioStatusUpdate } from './curioQuery.js';
 
@@ -232,6 +234,49 @@ export const HERTA_INTERACTION_TOOLS = [
         macroId: { type: 'string', description: 'Exact macro ID from the local Trusted Macros allowlist.' },
       },
       required: ['macroId'],
+    },
+  },
+  {
+    type: 'function',
+    name: 'plot_in_desmos',
+    description: 'Plot LaTeX equations, curves, inequalities, or 3D surfaces inside Curio Terminal\'s built-in Desmos Lab (2D or 3D). Opens/focuses Desmos (or desktop split pane) and applies setExpression() for each item.',
+    parameters: {
+      type: 'object',
+      properties: {
+        expressions: {
+          type: 'array',
+          description: 'List of expressions to plot in Desmos.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Optional expression ID for updating existing curves.' },
+              latex: { type: 'string', description: 'Desmos-compatible LaTeX expression (e.g. "y = x^2 - 4x + 3").' },
+              color: { type: 'string', description: 'Optional hex color string (e.g. "#22d3ee").' },
+            },
+            required: ['latex'],
+          },
+        },
+        mode: {
+          type: 'string',
+          enum: ['2d', '3d'],
+          description: 'Optional calculator mode: "2d" (default) or "3d".',
+        },
+        bounds: {
+          type: 'object',
+          description: 'Optional 2D viewport bounds.',
+          properties: {
+            left: { type: 'number' },
+            right: { type: 'number' },
+            bottom: { type: 'number' },
+            top: { type: 'number' },
+          },
+        },
+        degreeMode: {
+          type: 'boolean',
+          description: 'Optional angle unit: true for DEG, false for RAD.',
+        },
+      },
+      required: ['expressions'],
     },
   },
 ];
@@ -492,6 +537,36 @@ export async function executeHertaTool(call, bridges = {}) {
     }
     const res = await bridges.runTrustedMacro(macroId);
     return { response: res };
+  }
+
+  if (name === 'plot_in_desmos') {
+    const normalized = normalizeDesmosPlotPayload(args);
+    if (normalized.expressions.length === 0) {
+      return {
+        response: {
+          ok: false,
+          error: 'At least one expression with a non-empty latex string is required.',
+        },
+      };
+    }
+    const res = typeof bridges.plotInDesmos === 'function'
+      ? await bridges.plotInDesmos(normalized)
+      : desmosActions.plotFromHerta(normalized);
+    if (res && typeof res === 'object' && 'ok' in res) {
+      return { response: res };
+    }
+    return {
+      response: {
+        ok: true,
+        mode: normalized.mode,
+        plottedCount: normalized.expressions.length,
+        expressions: normalized.expressions,
+        bounds: normalized.bounds,
+        degreeMode: normalized.degreeMode ?? null,
+        hasApiKey: Boolean(getDesmosApiKey()),
+        message: `Opened Desmos (${normalized.mode.toUpperCase()}) with ${normalized.expressions.length} expression(s).`,
+      },
+    };
   }
 
   return { response: { ok: false, error: `Unknown tool: ${name}` } };

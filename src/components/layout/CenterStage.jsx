@@ -11,6 +11,7 @@ import { HologramLabView } from '../lab/HologramLabView.jsx';
 import { TelemetryView } from '../telemetry/TelemetryView.jsx';
 import { AnalyticsView } from '../analytics/AnalyticsView.jsx';
 import { KanbanView } from '../workshop/KanbanView.jsx';
+import { DesmosPanel } from '../DesmosPanel.jsx';
 import { HertaDock } from '../herta/HertaDock.jsx';
 import { SketchPad } from '../common/SketchPad.jsx';
 import { hertaActions } from '../../store/hertaStore.js';
@@ -19,6 +20,7 @@ import { isCurioDue } from '../../lib/sm2.js';
 
 const COMMAND_TABS = [
   { id: 'graph', label: 'Knowledge Graph', icon: '🕸' },
+  { id: 'desmos', label: 'Desmos Lab', icon: '📈' },
   { id: 'lab', label: '3D Hologram Lab', icon: '🧊' },
   { id: 'telemetry', label: 'Hardware Telemetry', icon: '📡' },
 ];
@@ -34,6 +36,7 @@ const OPS_TABS = [
 
 const SPLIT_OPTIONS = [
   ['scratchpad', 'Scratchpad'],
+  ['desmos', 'Desmos Lab'],
   ['herta', 'Herta AI'],
   ['telemetry', 'Telemetry'],
   ['lab', '3D Lab'],
@@ -50,15 +53,16 @@ export function CenterStage() {
   const editingCurioId = useStore(vaultStore, (s) => s.editingCurioId);
   const savedModels = useStore(labStore, (s) => s.savedModels);
   const workspacePreset = useStore(settingsStore, (s) => s.workspacePreset || 'workbench');
+  const splitPane = useStore(vaultStore, (s) => s.splitPane || { open: false, module: 'scratchpad' });
+  const splitOpen = Boolean(splitPane.open);
+  const splitModule = splitPane.module || 'scratchpad';
 
-  const [splitOpen, setSplitOpen] = useState(false);
-  const [splitModule, setSplitModule] = useState('scratchpad');
   const [splitPct, setSplitPct] = useState(55);
   const splitContainerRef = useRef(null);
 
   const dueCount = curios.filter((c) => isCurioDue(c)).length;
   const visibleCommandTabs = workspacePreset === 'exam'
-    ? COMMAND_TABS.filter((t) => t.id === 'graph')
+    ? COMMAND_TABS.filter((t) => t.id === 'graph' || t.id === 'desmos')
     : COMMAND_TABS;
   const effectiveTab = (workspacePreset === 'exam' && (centerTab === 'lab' || centerTab === 'telemetry'))
     ? 'repair'
@@ -84,6 +88,7 @@ export function CenterStage() {
 
   const renderModule = (modId) => {
     if (modId === 'graph') return <KnowledgeGraphView onOpenModel={labActions.openModelForCurio} />;
+    if (modId === 'desmos') return <DesmosPanel />;
     if (modId === 'lab') return <HologramLabView />;
     if (modId === 'telemetry') return <TelemetryView />;
     if (modId === 'vault') return <VaultView />;
@@ -175,7 +180,7 @@ export function CenterStage() {
           </button>
           <button
             type="button"
-            onClick={() => setSplitOpen((v) => !v)}
+            onClick={() => vaultActions.setSplitPane({ open: !splitOpen })}
             title="Toggle Desktop Split-Screen Pane (>= 1024px)"
             className={`hidden lg:inline-flex px-2 py-1.5 rounded-lg text-[11px] font-mono border shrink-0 cursor-pointer ${splitOpen ? 'chip-active' : 'border-slate-700 text-slate-300 hover:text-white'}`}
           >
@@ -212,12 +217,12 @@ export function CenterStage() {
                 <select
                   aria-label="Split pane module"
                   value={splitModule}
-                  onChange={(e) => setSplitModule(e.target.value)}
+                  onChange={(e) => vaultActions.setSplitPane({ module: e.target.value })}
                   className="input-hud !py-1 !text-[11px] !w-auto"
                 >
                   {SPLIT_OPTIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
-                <button type="button" onClick={() => setSplitOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">✕ Close Split</button>
+                <button type="button" onClick={() => vaultActions.setSplitPane({ open: false })} className="text-slate-400 hover:text-white cursor-pointer">✕ Close Split</button>
               </div>
               <div className="flex-1 min-h-0 overflow-hidden relative">
                 {renderModule(splitModule)}

@@ -16,6 +16,7 @@ const NEVER_CACHE_PATTERNS = [
   'openrouter.ai',
   'hivemq',
   'emqx',
+  'desmos.com',
   '/oauth',
 ];
 

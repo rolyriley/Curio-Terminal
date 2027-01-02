@@ -41,6 +41,7 @@ export const vaultStore = createStore({
   showcaseMode: false,
   showcaseData: null,
   deckMode: false,
+  splitPane: { open: false, module: 'scratchpad' },
   confirmDialog: null,
   toasts: [],
 });
@@ -113,6 +114,8 @@ export const vaultActions = {
   exitShowcase: () => set({ showcaseMode: false, showcaseData: null }),
   openDeck: () => set({ deckMode: true }),
   exitDeck: () => set({ deckMode: false }),
+  setSplitPane: (patch) => set((s) => ({ splitPane: { ...(s.splitPane || { open: false, module: 'scratchpad' }), ...patch } })),
+  openSplitPane: (moduleId) => set((s) => ({ splitPane: { ...(s.splitPane || {}), open: true, module: moduleId || 'scratchpad' } })),
   setPendingSketchImage: (dataUrl) => set({ pendingSketchImage: dataUrl || null }),
   setScratchpadOpen: (open) => set((s) => ({ scratchpadOpen: typeof open === 'boolean' ? open : !s.scratchpadOpen })),
   setInspectCurioId: (id) => set({ inspectCurioId: id }),

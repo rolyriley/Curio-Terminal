@@ -32,6 +32,13 @@ import {
 } from '../../services/googleCalendar.js';
 import { ESP32_S3_LED_REFERENCE } from '../../lib/deckBridge.js';
 import { SystemHealthTab, FullBackupTab } from './HealthAndBackupTabs.jsx';
+import {
+  getDesmosApiKey,
+  setDesmosApiKey,
+  clearDesmosApiKey,
+  DESMOS_API_KEY_STORAGE_KEY,
+  DESMOS_PORTAL_URL,
+} from '../../services/desmosLoader.js';
 
 const OPENAI_URL_PRESETS = [
   { label: 'OpenAI', url: 'https://api.openai.com/v1' },
@@ -64,12 +71,14 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showOpenAiKey, setShowOpenAiKey] = useState(false);
   const [showAnthropicKey, setShowAnthropicKey] = useState(false);
+  const [showDesmosKey, setShowDesmosKey] = useState(false);
 
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [openaiApiKey, setOpenaiApiKey] = useState('');
   const [openaiBaseUrl, setOpenaiBaseUrl] = useState(DEFAULT_OPENAI_BASE_URL);
   const [openaiCustomModel, setOpenaiCustomModel] = useState('');
   const [anthropicApiKey, setAnthropicApiKey] = useState('');
+  const [desmosApiKey, setDesmosApiKeyState] = useState('');
   const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
 
   const [failoverEnabled, setFailoverEnabled] = useState(true);
@@ -101,6 +110,7 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
     setOpenaiBaseUrl(settings.openaiBaseUrl || DEFAULT_OPENAI_BASE_URL);
     setOpenaiCustomModel(settings.openaiCustomModel || '');
     setAnthropicApiKey(settings.anthropicApiKey);
+    setDesmosApiKeyState(getDesmosApiKey());
     setModel(settings.geminiModel);
     setFailoverEnabled(settings.failover?.enabled !== false);
     setAllowPaidFailover(Boolean(settings.failover?.allowPaid));
@@ -150,6 +160,7 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
   const handleSave = (e) => {
     e.preventDefault();
     const topics = mqttTopics.split(',').map((t) => t.trim()).filter(Boolean);
+    setDesmosApiKey(desmosApiKey);
     updateSettings({
       geminiApiKey: geminiApiKey.trim(),
       openaiApiKey: openaiApiKey.trim(),
@@ -471,6 +482,34 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
               </div>
               <p className="text-[10px] text-slate-400">
                 Uses <code className="text-cyan-300/80">anthropic-dangerous-direct-browser-access</code> for direct GitHub Pages CORS calls.
+              </p>
+            </div>
+
+            {/* Desmos Graphing API (v1.12) Integration */}
+            <div className="p-3 rounded-xl bg-void/70 border border-cyan-500/30 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-cyan-200">Desmos Graphing API (v1.12)</span>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${desmosApiKey.trim() ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                  {desmosApiKey.trim() ? 'configured' : 'no key'}
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type={showDesmosKey ? 'text' : 'password'}
+                  value={desmosApiKey}
+                  onChange={(e) => setDesmosApiKeyState(e.target.value)}
+                  placeholder="Enter your personal Desmos API key..."
+                  className="input-hud font-mono flex-1 text-xs"
+                  autoComplete="off"
+                />
+                <button type="button" onClick={() => setShowDesmosKey((v) => !v)} className="btn !text-[10px] cursor-pointer">{showDesmosKey ? 'Hide' : 'Show'}</button>
+                <button type="button" onClick={() => { setDesmosApiKeyState(''); clearDesmosApiKey(); }} className="btn btn-danger !text-[10px] cursor-pointer">Clear</button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                Stored strictly in <code className="text-cyan-300/80">{DESMOS_API_KEY_STORAGE_KEY}</code> (never sent to Firestore). Get a free Personal key at{' '}
+                <a href={DESMOS_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="text-cyan-300 hover:underline">
+                  desmos.com/my-api
+                </a>.
               </p>
             </div>
 
