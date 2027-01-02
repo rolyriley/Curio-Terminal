@@ -221,7 +221,7 @@ export default function App() {
 
   return (
     <>
-      <div className={`no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200 ${
+      <div data-surface="app" className={`no-print h-screen h-[100dvh] w-screen overflow-hidden flex flex-col bg-void text-slate-200 ${
         sandboxActive ? 'border-2 border-dashed border-amber-400/65' : ''
       } ${workspacePreset === 'commute' ? 'commute-mode' : ''}`}>
         <TopBar />

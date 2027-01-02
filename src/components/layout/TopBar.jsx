@@ -145,7 +145,7 @@ export function TopBar() {
         )}
 
         <div className="hidden md:flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600/35 to-cyan-500/25 border border-violet-400/50 flex items-center justify-center shrink-0 glow-violet">
+          <div data-brand-icon="true" className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600/35 to-cyan-500/25 border border-violet-400/50 flex items-center justify-center shrink-0 glow-violet">
             <svg className="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M12 2l8.5 5v10L12 22l-8.5-5V7z" />
               <circle cx="12" cy="12" r="2.6" fill="currentColor" />
@@ -165,11 +165,12 @@ export function TopBar() {
         </div>
 
         {/* 3-Way Workspace Preset Switcher */}
-        <div className="hidden md:flex items-center bg-abyss/90 rounded-lg p-0.5 border border-slate-800 ml-1 shrink-0 text-[10px] font-mono">
+        <div data-preset-group="true" className="hidden md:flex items-center bg-abyss/90 rounded-lg p-0.5 border border-slate-800 ml-1 shrink-0 text-[10px] font-mono">
           {PRESET_OPTIONS.map((p) => (
             <button
               key={p.id}
               type="button"
+              data-active-preset={workspacePreset === p.id ? 'true' : undefined}
               onClick={() => handlePresetSwitch(p.id)}
               className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
                 workspacePreset === p.id
@@ -268,6 +269,7 @@ export function TopBar() {
 
         <button
           type="button"
+          data-sync-state={!offlineState.syncing && offlineState.online && offlineState.pendingCount === 0 && syncStatus.key === 'synced' ? 'synced' : undefined}
           onClick={() => {
             if (offlineState.online && offlineState.pendingCount > 0) offlineQueue.flush();
             else vaultActions.setModal('account');

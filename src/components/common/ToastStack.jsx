@@ -20,6 +20,8 @@ export function ToastStack() {
       {pendingGraceMacro && (
         <div
           role="alert"
+          data-toast="true"
+          data-toast-type="warn"
           className="pointer-events-auto px-3.5 py-2.5 rounded-xl border border-amber-400/70 bg-amber-950/95 text-amber-100 text-xs font-mono shadow-2xl backdrop-blur-md animate-in flex items-center justify-between gap-3"
         >
           <span className="truncate">
@@ -37,6 +39,8 @@ export function ToastStack() {
       {toasts.map((t) => (
         <div
           key={t.id}
+          data-toast="true"
+          data-toast-type={t.type || 'info'}
           onClick={() => { if (!t.actionLabel) vaultActions.dismissToast(t.id); }}
           className={`pointer-events-auto text-left px-3.5 py-2.5 rounded-xl border text-xs font-mono shadow-2xl backdrop-blur-md animate-in flex items-center justify-between gap-2.5 ${STYLES[t.type] || STYLES.info} ${t.actionLabel ? '' : 'cursor-pointer'}`}
         >

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D from 'react-force-graph-2d';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { settingsStore } from '../../services/settings.js';
 import { buildGraphData, idOf } from './graphBuilder.js';
 import { computeDependencyCascade, getCascadeColor } from '../../lib/graphIntel.js';
 import { sandboxStore, sandboxActions } from '../../store/sandboxStore.js';
@@ -62,6 +63,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
   const highlightQuery = useStore(vaultStore, (s) => s.highlightQuery);
   const focusNodeId = useStore(vaultStore, (s) => s.focusNodeId);
   const focusTick = useStore(vaultStore, (s) => s.focusTick);
+  const isDaylight = useStore(settingsStore, (s) => (s.theme || 'default') === 'daylight');
 
   const containerRef = useRef(null);
   const fgRef = useRef(null);
@@ -89,6 +91,13 @@ export function KnowledgeGraphView({ onOpenModel }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const z = fg.zoom?.();
+    if (typeof z === 'number') fg.zoom(z, 0);
+  }, [isDaylight]);
 
   const graphData = useMemo(() => {
     const built = buildGraphData({
@@ -153,20 +162,32 @@ export function KnowledgeGraphView({ onOpenModel }) {
       || (highlightSet.size > 0 && !isHertaHit && !q);
 
     ctx.save();
-    ctx.globalAlpha = isDimmed ? 0.12 : 1;
+    ctx.globalAlpha = isDimmed ? (isDaylight ? 0.18 : 0.12) : 1;
 
     if (isHertaHit || matchesSearch || isWireSrc || isSelected || (cascade && inCascade) || hoverId === node.id) {
       ctx.beginPath();
       ctx.arc(node.x, node.y, r + 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = cascade && inCascade
-        ? `${getCascadeColor(cascadeDepth)}44`
-        : isSelected
-          ? 'rgba(34,211,238,0.38)'
-          : isHertaHit
-            ? 'rgba(234,179,8,0.28)'
-            : isWireSrc
-              ? 'rgba(34,211,238,0.35)'
-              : 'rgba(139,92,246,0.26)';
+      if (isDaylight) {
+        ctx.fillStyle = cascade && inCascade
+          ? `${getCascadeColor(cascadeDepth)}38`
+          : isSelected || isWireSrc
+            ? 'rgba(79,70,229,0.22)'
+            : isHertaHit
+              ? 'rgba(217,119,6,0.24)'
+              : matchesSearch
+                ? 'rgba(2,132,199,0.24)'
+                : 'rgba(79,70,229,0.18)';
+      } else {
+        ctx.fillStyle = cascade && inCascade
+          ? `${getCascadeColor(cascadeDepth)}44`
+          : isSelected
+            ? 'rgba(34,211,238,0.38)'
+            : isHertaHit
+              ? 'rgba(234,179,8,0.28)'
+              : isWireSrc
+                ? 'rgba(34,211,238,0.35)'
+                : 'rgba(139,92,246,0.26)';
+      }
       ctx.fill();
     }
 
@@ -176,28 +197,30 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.rotate(Math.PI / 4);
       ctx.fillStyle = node.color;
       ctx.fillRect(-r, -r, r * 2, r * 2);
-      ctx.strokeStyle = '#09090f';
-      ctx.lineWidth = 1.2 / globalScale;
+      ctx.strokeStyle = isDaylight ? '#ffffff' : '#09090f';
+      ctx.lineWidth = (isDaylight ? 1.4 : 1.2) / globalScale;
       ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.restore();
     } else if (node.type === 'ghost') {
       ctx.beginPath();
       ctx.setLineDash([3, 3]);
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(18,18,31,0.9)';
+      ctx.fillStyle = isDaylight ? '#ffffff' : 'rgba(18,18,31,0.9)';
       ctx.fill();
-      ctx.strokeStyle = hoverId === node.id ? '#c084fc' : '#94a3b8';
+      ctx.strokeStyle = isDaylight
+        ? (hoverId === node.id ? '#4f46e5' : '#64748b')
+        : (hoverId === node.id ? '#c084fc' : '#94a3b8');
       ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (node.type === 'model') {
       drawHexagon(ctx, node.x, node.y, r);
-      ctx.fillStyle = 'rgba(34,211,238,0.2)';
+      ctx.fillStyle = isDaylight ? '#e0f2fe' : 'rgba(34,211,238,0.2)';
       ctx.fill();
-      ctx.strokeStyle = '#22d3ee';
+      ctx.strokeStyle = isDaylight ? '#0284c7' : '#22d3ee';
       ctx.lineWidth = 1.8;
       ctx.stroke();
-      ctx.fillStyle = '#a5f3fc';
+      ctx.fillStyle = isDaylight ? '#0369a1' : '#a5f3fc';
       ctx.font = `700 ${Math.max(5, 7)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -206,25 +229,53 @@ export function KnowledgeGraphView({ onOpenModel }) {
       ctx.beginPath();
       if (node.isEphemeral) ctx.setLineDash([3, 2]);
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = node.type === 'sector'
-        ? '#12121f'
-        : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
-      ctx.fill();
-      ctx.lineWidth = isSelected ? 2.6 : node.type === 'sector' ? 2.4 : 1.8;
-      ctx.strokeStyle = isSelected
-        ? '#22d3ee'
-        : isHertaHit
-          ? '#eab308'
-          : cascade && inCascade
-            ? getCascadeColor(cascadeDepth)
-            : (node.type === 'sector' ? node.color : (node.ringColor || '#09090f'));
+      if (isDaylight) {
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 2;
+        ctx.fillStyle = node.type === 'sector'
+          ? '#ffffff'
+          : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.lineWidth = isSelected ? 2.8 : 2.5;
+        ctx.strokeStyle = isSelected
+          ? '#4f46e5'
+          : isHertaHit
+            ? '#d97706'
+            : cascade && inCascade
+              ? getCascadeColor(cascadeDepth)
+              : (node.type === 'sector' ? node.color : '#ffffff');
+      } else {
+        ctx.fillStyle = node.type === 'sector'
+          ? '#12121f'
+          : (cascade && inCascade ? getCascadeColor(cascadeDepth) : node.color);
+        ctx.fill();
+        ctx.lineWidth = isSelected ? 2.6 : node.type === 'sector' ? 2.4 : 1.8;
+        ctx.strokeStyle = isSelected
+          ? '#22d3ee'
+          : isHertaHit
+            ? '#eab308'
+            : cascade && inCascade
+              ? getCascadeColor(cascadeDepth)
+              : (node.type === 'sector' ? node.color : (node.ringColor || '#09090f'));
+      }
       ctx.stroke();
       if (node.isEphemeral) ctx.setLineDash([]);
       if (node.hasModel) {
         ctx.beginPath();
         ctx.arc(node.x + r * 0.72, node.y - r * 0.72, 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = '#22d3ee';
+        ctx.fillStyle = isDaylight ? '#0284c7' : '#22d3ee';
         ctx.fill();
+        if (isDaylight) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
       }
     }
 
@@ -237,7 +288,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
       const sqrtScale = Math.sqrt(Math.max(0.55, globalScale));
       const fontSize = Math.max(isTag ? 6.5 : 8, (isTag ? 9 : 10.5) / sqrtScale);
       const fontFamily = node.type === 'sector' || isTag || node.type === 'model' ? '"JetBrains Mono", monospace' : '"Inter", sans-serif';
-      const weight = node.type === 'sector' ? '600' : '500';
+      const weight = isDaylight ? '600' : (node.type === 'sector' ? '600' : '500');
       const maxChars = isTag ? 18 : 26;
       const baseLabel = node.label.length > maxChars ? `${node.label.slice(0, maxChars - 2)}…` : node.label;
       const label = cascade && cascadeDepth > 0 ? `[D${cascadeDepth}] ${baseLabel}` : baseLabel;
@@ -250,27 +301,47 @@ export function KnowledgeGraphView({ onOpenModel }) {
       const pillY = node.y + r + Math.max(2.5, 4 / sqrtScale);
 
       drawRoundedRect(ctx, node.x - pillW / 2, pillY, pillW, pillH, Math.max(2, 3.5 / sqrtScale));
-      ctx.fillStyle = 'rgba(9, 9, 15, 0.88)';
-      ctx.fill();
-      ctx.lineWidth = Math.max(0.5, 0.8 / sqrtScale);
-      ctx.strokeStyle = isSelected
-        ? 'rgba(34,211,238,0.85)'
-        : isHertaHit
-          ? 'rgba(234,179,8,0.72)'
-          : matchesSearch
-            ? 'rgba(34,211,238,0.72)'
-            : isTag
-              ? 'rgba(45,212,191,0.32)'
-              : 'rgba(139,92,246,0.30)';
-      ctx.stroke();
+      if (isDaylight) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = Math.max(0.8, 1 / sqrtScale);
+        ctx.strokeStyle = isSelected || isHertaHit || matchesSearch ? '#4f46e5' : '#cbd5e1';
+        ctx.stroke();
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = isSelected ? '#67e8f9' : isHertaHit ? '#fde047' : matchesSearch ? '#22d3ee' : isTag ? '#5eead4' : node.type === 'ghost' ? '#94a3b8' : '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isSelected || matchesSearch
+          ? '#4f46e5'
+          : isHertaHit
+            ? '#b45309'
+            : isTag
+              ? '#0f766e'
+              : node.type === 'ghost'
+                ? '#64748b'
+                : '#0f172a';
+      } else {
+        ctx.fillStyle = 'rgba(9, 9, 15, 0.88)';
+        ctx.fill();
+        ctx.lineWidth = Math.max(0.5, 0.8 / sqrtScale);
+        ctx.strokeStyle = isSelected
+          ? 'rgba(34,211,238,0.85)'
+          : isHertaHit
+            ? 'rgba(234,179,8,0.72)'
+            : matchesSearch
+              ? 'rgba(34,211,238,0.72)'
+              : isTag
+                ? 'rgba(45,212,191,0.32)'
+                : 'rgba(139,92,246,0.30)';
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isSelected ? '#67e8f9' : isHertaHit ? '#fde047' : matchesSearch ? '#22d3ee' : isTag ? '#5eead4' : node.type === 'ghost' ? '#94a3b8' : '#e2e8f0';
+      }
       ctx.fillText(label, node.x, pillY + pillH / 2 + 0.3);
     }
     ctx.restore();
-  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade]);
+  }, [q, highlightSet, selectedSet, wireSourceId, neighborSet, hoverId, opts.showLabels, cascade, isDaylight]);
 
   const paintPointerArea = useCallback((node, color, ctx) => {
     const isTouch = typeof window !== 'undefined' && window.innerWidth < 768;
@@ -352,8 +423,43 @@ export function KnowledgeGraphView({ onOpenModel }) {
     : null;
   const cascadeRoot = cascadeRootId ? [...curios, ...tempCurios].find((c) => c.id === cascadeRootId) : null;
 
+  const getLinkColor = useCallback((l) => {
+    const s = idOf(l.source);
+    const t = idOf(l.target);
+    if (isDaylight) {
+      if (cascade) {
+        const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
+        return cascade.affectedEdgeSet.has(key) ? '#4f46e5' : 'rgba(148, 163, 184, 0.14)';
+      }
+      const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
+      if (neighborSet && hi) return '#4f46e5';
+      if (l.kind === 'model') return hi ? '#0284c7' : 'rgba(2, 132, 199, 0.14)';
+      if (l.kind === 'curio' || l.kind === 'wiki') return hi ? '#4f46e5' : 'rgba(79, 70, 229, 0.14)';
+      if (l.kind === 'tag') return hi ? '#0d9488' : 'rgba(13, 148, 136, 0.14)';
+      return hi ? '#94a3b8' : 'rgba(148, 163, 184, 0.18)';
+    }
+    if (cascade) {
+      const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
+      return cascade.affectedEdgeSet.has(key) ? 'rgba(34,211,238,0.82)' : 'rgba(148,163,184,0.04)';
+    }
+    const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
+    if (l.kind === 'model') return hi ? 'rgba(34,211,238,0.75)' : 'rgba(34,211,238,0.08)';
+    if (l.kind === 'curio' || l.kind === 'wiki') return hi ? 'rgba(139,92,246,0.62)' : 'rgba(139,92,246,0.08)';
+    if (l.kind === 'tag') return hi ? 'rgba(45,212,191,0.38)' : 'rgba(45,212,191,0.05)';
+    return hi ? 'rgba(148,163,184,0.30)' : 'rgba(148,163,184,0.05)';
+  }, [cascade, neighborSet, isDaylight]);
+
   return (
-    <div ref={containerRef} className="relative w-full h-full overflow-hidden bg-void/40">
+    <div
+      ref={containerRef}
+      data-graph-canvas="true"
+      className={isDaylight ? 'relative w-full h-full overflow-hidden' : 'relative w-full h-full overflow-hidden bg-void/40'}
+      style={isDaylight ? {
+        backgroundColor: '#f8fafc',
+        backgroundImage: 'radial-gradient(#cbd5e1 1.2px, transparent 1.2px)',
+        backgroundSize: '24px 24px',
+      } : undefined}
+    >
       {size.width > 0 && size.height > 0 && (
         <ForceGraph2D
           ref={fgRef}
@@ -365,20 +471,10 @@ export function KnowledgeGraphView({ onOpenModel }) {
           nodePointerAreaPaint={paintPointerArea}
           onNodeHover={(n) => setHoverId(n ? n.id : null)}
           onNodeClick={handleNodeClick}
-          linkColor={(l) => {
-            const s = idOf(l.source);
-            const t = idOf(l.target);
-            if (cascade) {
-              const key = `${[s, t].sort().join('--')}:${l.kind || ''}`;
-              return cascade.affectedEdgeSet.has(key) ? 'rgba(34,211,238,0.82)' : 'rgba(148,163,184,0.04)';
-            }
-            const hi = !neighborSet || (neighborSet.has(s) && neighborSet.has(t));
-            if (l.kind === 'model') return hi ? 'rgba(34,211,238,0.75)' : 'rgba(34,211,238,0.08)';
-            if (l.kind === 'curio' || l.kind === 'wiki') return hi ? 'rgba(139,92,246,0.62)' : 'rgba(139,92,246,0.08)';
-            if (l.kind === 'tag') return hi ? 'rgba(45,212,191,0.38)' : 'rgba(45,212,191,0.05)';
-            return hi ? 'rgba(148,163,184,0.30)' : 'rgba(148,163,184,0.05)';
-          }}
-          linkWidth={(l) => (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.6 : 1)}
+          linkColor={getLinkColor}
+          linkWidth={(l) => (isDaylight
+            ? (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.75 : 1.25)
+            : (l.kind === 'model' || l.kind === 'curio' || l.kind === 'wiki' ? 1.6 : 1))}
           linkLineDash={(l) => (l.kind === 'ghost' ? [4, 4] : null)}
           linkDirectionalArrowLength={(l) => (opts.showArrows && l.directed ? 5 : 0)}
           linkDirectionalArrowRelPos={0.82}
@@ -603,7 +699,7 @@ export function KnowledgeGraphView({ onOpenModel }) {
 
       {/* Bottom Stats & Zoom */}
       <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
-        <div className="px-2.5 py-1 rounded-lg glass text-[10px] font-mono text-slate-300">
+        <div data-graph-counter="true" className="px-2.5 py-1 rounded-lg glass text-[10px] font-mono text-slate-300">
           {graphData.nodes.length} nodes • {graphData.links.length} links
         </div>
         <div className="flex items-center gap-1 pointer-events-auto">

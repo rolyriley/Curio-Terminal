@@ -2,7 +2,7 @@
  * Curio Terminal v3 Service Worker — caches static app shell assets only.
  * NEVER caches authenticated API calls, OAuth endpoints, LLM requests, or Firestore traffic.
  */
-const CACHE_NAME = 'curio-terminal-shell-v3';
+const CACHE_NAME = 'curio-terminal-shell-v4';
 const SHELL_ASSETS = ['./', './index.html', './icon.svg', './manifest.webmanifest'];
 
 const NEVER_CACHE_PATTERNS = [
@@ -46,6 +46,22 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   if (!req.url.startsWith(self.location.origin)) return;
   if (shouldBypass(req.url)) return;
+
+  // Network-first for HTML navigation/documents so deployed CSS/JS updates arrive immediately
+  if (req.mode === 'navigate' || req.destination === 'document') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html'))),
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(req).then((cached) => {

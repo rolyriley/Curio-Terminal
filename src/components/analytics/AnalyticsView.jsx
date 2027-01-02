@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore } from '../../store/vaultStore.js';
+import { settingsStore } from '../../services/settings.js';
 import { focusStore } from '../../store/focusStore.js';
 import { pastPaperStore } from '../../store/pastPaperStore.js';
 import { reviewLogStore } from '../../store/reviewLogStore.js';
@@ -17,6 +18,7 @@ const LEVEL_CLASSES = [
 ];
 
 export function AnalyticsView() {
+  const isDaylight = useStore(settingsStore, (s) => (s.theme || 'default') === 'daylight');
   const curios = useStore(vaultStore, (s) => s.curios);
   const sectors = useStore(vaultStore, (s) => s.sectors);
   const focusSessions = useStore(focusStore, (s) => s.sessions);
@@ -127,7 +129,8 @@ export function AnalyticsView() {
                         onFocus={() => setHoveredDay(day)}
                         onClick={() => setHoveredDay(day)}
                         title={`${day.date}: ${day.repairs} repairs, ${day.papers} papers, ${day.focusMin}m focus`}
-                        className={`w-4 h-4 rounded-[3px] border cursor-pointer transition-transform hover:scale-125 ${LEVEL_CLASSES[day.level]}`}
+                        style={day.level === 0 && isDaylight ? { backgroundColor: '#e2e8f0', borderColor: '#cbd5e1' } : undefined}
+                        className={`w-4 h-4 rounded-[3px] border cursor-pointer transition-transform hover:scale-125 ${day.level === 0 && isDaylight ? '' : LEVEL_CLASSES[day.level]}`}
                       />
                     ))}
                   </div>
@@ -186,12 +189,12 @@ export function AnalyticsView() {
                           width="14"
                           height={Math.max(2, barH)}
                           rx="2"
-                          fill={h.total > 0 ? '#f43f5e' : '#1e293b'}
+                          fill={h.total > 0 ? (isDaylight ? '#dc2626' : '#f43f5e') : (isDaylight ? '#e2e8f0' : '#1e293b')}
                         >
                           <title>{`${String(h.hour).padStart(2, '0')}:00 — ${h.total} errors`}</title>
                         </rect>
                         {h.hour % 3 === 0 && (
-                          <text x={x + 7} y="112" textAnchor="middle" fontSize="9" fill="#94a3b8" fontFamily="monospace">
+                          <text x={x + 7} y="112" textAnchor="middle" fontSize="9" fill={isDaylight ? '#475569' : '#94a3b8'} fontFamily="monospace">
                             {String(h.hour).padStart(2, '0')}
                           </text>
                         )}

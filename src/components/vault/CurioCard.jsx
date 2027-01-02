@@ -69,7 +69,7 @@ export function CurioCard({ curio, sector, onInspect }) {
         <div className="flex flex-wrap gap-1 overflow-hidden">
           {(curio.tags || []).length > 0 ? (
             curio.tags.slice(0, 3).map((t) => (
-              <span key={t} className="px-1.5 py-0.5 rounded bg-void text-[10px] font-mono text-slate-400 border border-slate-800">
+              <span key={t} data-curio-tag="true" className="px-1.5 py-0.5 rounded bg-void text-[10px] font-mono text-slate-400 border border-slate-800">
                 #{t}
               </span>
             ))
@@ -89,7 +89,10 @@ export function CurioCard({ curio, sector, onInspect }) {
           >
             ⇄ Diff
           </button>
-          <span className="text-[10px] font-mono text-slate-500">
+          <span
+            data-inspect-cta={curio.streak > 0 ? 'streak' : 'inspect'}
+            className="text-[10px] font-mono text-slate-500"
+          >
             {curio.streak > 0 ? `🔥 ${curio.streak}` : 'Inspect →'}
           </span>
         </div>

@@ -134,7 +134,7 @@ export function LeftSidebar() {
               </button>
             </div>
           </div>
-          <div className="p-2.5 rounded-xl bg-void/70 border border-slate-800/90 flex items-center justify-between gap-2">
+          <div data-sidebar-card="true" className="p-2.5 rounded-xl bg-void/70 border border-slate-800/90 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-200 truncate">
                 {authUser?.email || (authUser ? 'Guest Session' : 'Local / Offline')}
@@ -283,13 +283,14 @@ export function LeftSidebar() {
           <div className="space-y-1">
             <button
               type="button"
+              data-active-vault={vaultSector === 'All' ? 'true' : undefined}
               onClick={() => { vaultActions.setVaultFilter({ vaultSector: 'All' }); closeIfMobile(); }}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors cursor-pointer ${
                 vaultSector === 'All' ? 'chip-active' : 'border-transparent text-slate-300 hover:bg-white/5'
               }`}
             >
               <span>◈ All Vaults</span>
-              <span className="text-[10px] opacity-70">{curios.length}</span>
+              <span data-vault-count="true" className="text-[10px] opacity-70">{curios.length}</span>
             </button>
             {sectors.map((sec) => {
               const st = getSectorStyle(sec.color);
@@ -299,6 +300,8 @@ export function LeftSidebar() {
                 <div key={sec.id} className="group flex items-center gap-1">
                   <button
                     type="button"
+                    data-vault-row={sec.color}
+                    data-active-vault-sector={active ? 'true' : undefined}
                     onClick={() => { vaultActions.setVaultFilter({ vaultSector: sec.id }); closeIfMobile(); }}
                     className={`flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer ${
                       active ? st.badge : 'border-transparent text-slate-300 hover:bg-white/5'
@@ -309,7 +312,7 @@ export function LeftSidebar() {
                       <span className="shrink-0">{sec.icon}</span>
                       <span className="truncate">{sec.name}</span>
                     </span>
-                    <span className="text-[10px] font-mono opacity-70 ml-1">{count}</span>
+                    <span data-vault-count="true" className="text-[10px] font-mono opacity-70 ml-1">{count}</span>
                   </button>
                   <button
                     type="button"
@@ -331,6 +334,7 @@ export function LeftSidebar() {
             <span className="hud-label">Curio Index ({visibleCurios.length})</span>
             <button
               type="button"
+              data-forge-mini="true"
               onClick={() => { vaultActions.cancelForgeEdit(); vaultActions.setCenterTab('forge'); closeIfMobile(); }}
               className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 cursor-pointer"
             >

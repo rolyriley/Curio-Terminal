@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { pastPaperStore, pastPaperActions } from '../../store/pastPaperStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
+import { settingsStore } from '../../services/settings.js';
 import {
   ERROR_CATEGORIES,
   predictGrade,
@@ -9,6 +10,7 @@ import {
 } from '../../lib/pastPaperModel.js';
 
 export function PastPapersPanel({ subMode = 'papers' }) {
+  const isDaylight = useStore(settingsStore, (s) => (s.theme || 'default') === 'daylight');
   const papers = useStore(pastPaperStore, (s) => s.papers);
   const syllabus = useStore(pastPaperStore, (s) => s.syllabus);
   const boundaries = useStore(pastPaperStore, (s) => s.boundaries);
@@ -296,16 +298,16 @@ export function PastPapersPanel({ subMode = 'papers' }) {
               const y = trendData.H - trendData.pad - (v / 100) * (trendData.H - trendData.pad * 2);
               return (
                 <g key={v}>
-                  <line x1={trendData.pad} y1={y} x2={trendData.W - trendData.pad} y2={y} stroke="rgba(148,163,184,0.18)" strokeDasharray="3 3" />
-                  <text x={4} y={y + 3} fontSize="9" fill="#94a3b8" fontFamily="monospace">{v}%</text>
+                  <line x1={trendData.pad} y1={y} x2={trendData.W - trendData.pad} y2={y} stroke={isDaylight ? '#cbd5e1' : 'rgba(148,163,184,0.18)'} strokeDasharray="3 3" />
+                  <text x={4} y={y + 3} fontSize="9" fill={isDaylight ? '#475569' : '#94a3b8'} fontFamily="monospace">{v}%</text>
                 </g>
               );
             })}
-            <polyline fill="none" stroke="#22d3ee" strokeWidth="2.5" points={trendData.polyline} />
+            <polyline fill="none" stroke={isDaylight ? '#4f46e5' : '#22d3ee'} strokeWidth="2.5" points={trendData.polyline} />
             {trendData.pts.map((pt, idx) => (
               <g key={pt.p.id || idx}>
-                <circle cx={pt.x} cy={pt.y} r="4" fill="#8b5cf6" stroke="#fff" strokeWidth="1" />
-                <text x={pt.x} y={pt.y - 8} textAnchor="middle" fontSize="9" fill="#e2e8f0" fontFamily="monospace">
+                <circle cx={pt.x} cy={pt.y} r="4" fill={isDaylight ? '#4f46e5' : '#8b5cf6'} stroke="#fff" strokeWidth="1.2" />
+                <text x={pt.x} y={pt.y - 8} textAnchor="middle" fontSize="9" fill={isDaylight ? '#0f172a' : '#e2e8f0'} fontFamily="monospace">
                   {Math.round(pt.p.pct)}%
                 </text>
               </g>

@@ -137,11 +137,15 @@ export function CenterStage() {
         <span className={active ? 'text-cyan-300' : 'opacity-70'}>{t.icon}</span>
         <span>{label}</span>
         {badge !== null && (
-          <span className={`px-1.5 py-0.2 rounded text-[10px] ${
-            isDueBadge
-              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
-              : 'bg-void/80 text-slate-400 border border-slate-800'
-          }`}>
+          <span
+            data-status-badge={isDueBadge ? 'corrupted' : undefined}
+            data-tab-count={!isDueBadge ? 'true' : undefined}
+            className={`px-1.5 py-0.2 rounded text-[10px] ${
+              isDueBadge
+                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                : 'bg-void/80 text-slate-400 border border-slate-800'
+            }`}
+          >
             {isDueBadge ? `Due ${badge}` : badge}
           </span>
         )}
@@ -157,6 +161,7 @@ export function CenterStage() {
           {workspacePreset === 'workbench' && (
             <button
               type="button"
+              data-subnav-tool="true"
               onClick={() => vaultActions.setModal('parts-bin')}
               className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-cyan-500/25 text-cyan-200 hover:bg-cyan-500/10 shrink-0 cursor-pointer"
             >
@@ -165,6 +170,7 @@ export function CenterStage() {
           )}
           <button
             type="button"
+            data-subnav-tool="true"
             onClick={() => vaultActions.setModal('formulas')}
             title="Formula Drawer & Periodic Table (Alt+F)"
             className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-violet-500/25 text-violet-200 hover:bg-violet-500/10 shrink-0 cursor-pointer"
@@ -173,6 +179,7 @@ export function CenterStage() {
           </button>
           <button
             type="button"
+            data-subnav-tool="true"
             onClick={() => vaultActions.setModal('calculator')}
             title="Scientific Calculator, Base Converter & Logic Gates (Alt+C)"
             className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-emerald-500/25 text-emerald-200 hover:bg-emerald-500/10 shrink-0 cursor-pointer"
@@ -181,6 +188,7 @@ export function CenterStage() {
           </button>
           <button
             type="button"
+            data-subnav-tool="true"
             onClick={() => vaultActions.setSplitPane({ open: !splitOpen })}
             title="Toggle Desktop Split-Screen Pane (>= 1024px)"
             className={`hidden lg:inline-flex px-2 py-1.5 rounded-lg text-[11px] font-mono border shrink-0 cursor-pointer ${splitOpen ? 'chip-active' : 'border-slate-700 text-slate-300 hover:text-white'}`}
