@@ -11,10 +11,10 @@ export function CurioCard({ curio, sector, onInspect }) {
   const isRepaired = !isArchive && curio.status === 'repaired';
 
   const statusBadge = isArchive
-    ? <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35">ARCHIVE</span>
+    ? <span data-status-badge="archive" className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35">ARCHIVE</span>
     : isRepaired
-      ? <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">REPAIRED</span>
-      : <span className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/35">CORRUPTED</span>;
+      ? <span data-status-badge="repaired" className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">REPAIRED</span>
+      : <span data-status-badge="corrupted" className="px-2 py-0.5 text-[10px] font-mono rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/35">CORRUPTED</span>;
 
   const borderClass = isArchive
     ? 'border-violet-500/25 hover:border-violet-400/65'
@@ -30,6 +30,7 @@ export function CurioCard({ curio, sector, onInspect }) {
 
   return (
     <article
+      data-curio-card="true"
       onClick={() => onInspect(curio.id)}
       className={`glass rounded-2xl p-4 border ${borderClass} cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-3`}
     >
@@ -59,7 +60,7 @@ export function CurioCard({ curio, sector, onInspect }) {
           </p>
         </div>
 
-        <div className="p-2 rounded-xl bg-void/90 border border-slate-800/90 font-mono text-[11px] text-cyan-200 line-clamp-2">
+        <div data-curio-spec="true" className="p-2 rounded-xl bg-void/90 border border-slate-800/90 font-mono text-[11px] text-cyan-200 line-clamp-2">
           <RichMathText text={curio.examSpec} inline />
         </div>
       </div>

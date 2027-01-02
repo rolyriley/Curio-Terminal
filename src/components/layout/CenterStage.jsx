@@ -126,6 +126,7 @@ export function CenterStage() {
       <button
         key={t.id}
         type="button"
+        data-active-tab={active ? 'true' : undefined}
         onClick={() => vaultActions.setCenterTab(t.id)}
         className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 shrink-0 border transition-all cursor-pointer ${
           active
@@ -150,7 +151,7 @@ export function CenterStage() {
 
   return (
     <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-      <nav className="hidden md:flex shrink-0 items-center justify-between gap-2 px-3 py-2 border-b border-violet-500/15 bg-void/60 backdrop-blur-sm overflow-x-auto">
+      <nav data-surface="header" className="hidden md:flex shrink-0 items-center justify-between gap-2 px-3 py-2 border-b border-violet-500/15 bg-void/60 backdrop-blur-sm overflow-x-auto">
         <div className="flex items-center gap-1 shrink-0">
           {visibleCommandTabs.map((t) => renderTabBtn(t))}
           {workspacePreset === 'workbench' && (

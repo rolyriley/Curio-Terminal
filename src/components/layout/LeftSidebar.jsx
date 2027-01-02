@@ -117,7 +117,7 @@ export function LeftSidebar() {
         className="fixed inset-0 bg-black/60 z-30 lg:hidden"
         onClick={() => updateSettings({ ui: { sidebarOpen: false } })}
       />
-      <aside className="fixed lg:static inset-y-0 left-0 z-40 w-[82vw] max-w-72 lg:w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-[100dvh] lg:h-full pt-[env(safe-area-inset-top)] lg:pt-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 overflow-hidden">
+      <aside data-surface="sidebar" className="fixed lg:static inset-y-0 left-0 z-40 w-[82vw] max-w-72 lg:w-68 xl:w-72 shrink-0 flex flex-col border-r border-violet-500/20 bg-abyss/95 lg:bg-abyss/70 backdrop-blur-xl h-[100dvh] lg:h-full pt-[env(safe-area-inset-top)] lg:pt-0 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 overflow-hidden">
         {/* Sync & Auth Card */}
         <div className="p-3 border-b border-slate-800/80 space-y-2">
           <div className="flex items-center justify-between gap-2">

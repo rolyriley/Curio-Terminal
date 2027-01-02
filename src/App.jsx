@@ -70,6 +70,7 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.classList.remove('theme-amber', 'theme-daylight');
+    root.dataset.theme = theme;
     if (theme === 'amber') root.classList.add('theme-amber');
     else if (theme === 'daylight') root.classList.add('theme-daylight');
   }, [theme]);

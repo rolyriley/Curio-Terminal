@@ -188,6 +188,7 @@ export function MobileBottomNav() {
 
       <nav
         aria-label="Mobile navigation"
+        data-surface="header"
         className="md:hidden shrink-0 border-t border-violet-500/30 bg-abyss/95 backdrop-blur-md grid grid-cols-5 gap-1 px-1.5 pt-1 pb-[calc(0.35rem+env(safe-area-inset-bottom))] z-40"
       >
         <button

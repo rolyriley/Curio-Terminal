@@ -42,6 +42,7 @@ export function MessageBubble({ msg, onFork }) {
         )}
       </div>
       <div
+        data-chat-bubble={isUser ? 'user' : 'herta'}
         className={`max-w-[92%] rounded-2xl px-3 py-2.5 border ${
           isUser
             ? 'bg-violet-600/20 border-violet-400/40 text-violet-50'

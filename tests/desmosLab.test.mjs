@@ -261,12 +261,13 @@ test('DesmosPanel exposes independent Light/Dark switcher and decouples from set
 test('index.css html.theme-daylight overrides Tailwind v4 surface/ink variables and keeps white ink on HALT', () => {
   const css = read('src/index.css');
   for (const token of [
-    'html.theme-daylight {',
-    '--color-void: #ffffff;',
-    '--color-abyss: #f1f5f9;',
-    '--color-slate-800: #cbd5e1;',
+    'html.theme-daylight,',
+    'html[data-theme="daylight"]',
+    '--color-void: var(--bg-inset);',
+    '--color-abyss: var(--bg-sidebar);',
+    '--color-slate-800: var(--border-subtle);',
     '--color-slate-900: #e2e8f0;',
-    '--color-rose-950: #ffe4e6;',
+    '--color-rose-950: #fee2e2;',
     'html.theme-daylight .hud-label',
     'html.theme-daylight .btn:hover',
     'html.theme-daylight .chip-active',
@@ -276,5 +277,5 @@ test('index.css html.theme-daylight overrides Tailwind v4 surface/ink variables 
   ]) {
     assert.ok(css.includes(token), `src/index.css missing required rule/token: ${token}`);
   }
-  assert.equal(/html\.theme-daylight\s*\{[^}]*--color-white:/s.test(css), false, 'Must never remap --color-white in Daylight theme');
+  assert.equal(/html\.theme-daylight[^{]*\{[^}]*--color-white:/s.test(css), false, 'Must never remap --color-white in Daylight theme');
 });

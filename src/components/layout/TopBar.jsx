@@ -102,7 +102,7 @@ export function TopBar() {
   };
 
   return (
-    <header className={`w-full max-w-[100vw] box-border min-h-14 shrink-0 border-b backdrop-blur-md px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 z-30 overflow-hidden ${
+    <header data-surface="header" className={`w-full max-w-[100vw] box-border min-h-14 shrink-0 border-b backdrop-blur-md px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 z-30 overflow-hidden ${
       sandboxActive ? 'border-amber-400/60 bg-amber-950/20' : 'border-violet-500/20 bg-void/90'
     }`}>
       <div className="flex items-center gap-2 min-w-0 shrink-0 md:shrink">
