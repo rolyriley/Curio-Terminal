@@ -55,6 +55,7 @@ export const RETIRED_GEMINI_MODELS = new Set([
   'gemini-1.5-pro',
 ]);
 export const WORKSPACE_PRESETS = ['exam', 'workbench', 'commute'];
+export const EYE_CARE_THEMES = ['default', 'amber', 'daylight'];
 
 export const DEFAULT_SETTINGS = {
   geminiApiKey: '',
@@ -76,6 +77,17 @@ export const DEFAULT_SETTINGS = {
     clientId: '',
     autoConnect: false,
   },
+  calendar: {
+    readOnly: false,
+  },
+  herta: {
+    actionFirst: false,
+    voiceAutoSend: false,
+  },
+  deck: {
+    mqttLedBridge: true,
+  },
+  theme: 'default',
   localLab: { ...DEFAULT_LOCAL_LAB },
   workspacePreset: 'workbench',
   study: {
@@ -111,6 +123,9 @@ function mergeSettings(raw) {
   const study = src.study && typeof src.study === 'object' ? src.study : {};
   const ui = src.ui && typeof src.ui === 'object' ? src.ui : {};
   const failover = src.failover && typeof src.failover === 'object' ? src.failover : {};
+  const calendar = src.calendar && typeof src.calendar === 'object' ? src.calendar : {};
+  const herta = src.herta && typeof src.herta === 'object' ? src.herta : {};
+  const deck = src.deck && typeof src.deck === 'object' ? src.deck : {};
   const topics = Array.isArray(mqtt.topics)
     ? mqtt.topics.map((t) => String(t).trim()).filter(Boolean)
     : DEFAULT_SETTINGS.mqtt.topics;
@@ -121,6 +136,7 @@ function mergeSettings(raw) {
   const rawCap = Math.floor(Number(study.dailyReviewCap));
   const dailyReviewCap = Number.isFinite(rawCap) && rawCap >= 1 ? Math.min(500, rawCap) : 20;
   const workspacePreset = WORKSPACE_PRESETS.includes(src.workspacePreset) ? src.workspacePreset : 'workbench';
+  const theme = EYE_CARE_THEMES.includes(src.theme) ? src.theme : 'default';
   return {
     geminiApiKey: typeof src.geminiApiKey === 'string' ? src.geminiApiKey : '',
     geminiModel,
@@ -141,6 +157,17 @@ function mergeSettings(raw) {
       clientId: typeof mqtt.clientId === 'string' ? mqtt.clientId.trim() : '',
       autoConnect: Boolean(mqtt.autoConnect),
     },
+    calendar: {
+      readOnly: Boolean(calendar.readOnly),
+    },
+    herta: {
+      actionFirst: Boolean(herta.actionFirst),
+      voiceAutoSend: Boolean(herta.voiceAutoSend),
+    },
+    deck: {
+      mqttLedBridge: typeof deck.mqttLedBridge === 'boolean' ? deck.mqttLedBridge : true,
+    },
+    theme,
     localLab: normalizeLocalLab(src.localLab),
     workspacePreset,
     study: {

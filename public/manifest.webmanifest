@@ -1,0 +1,28 @@
+{
+  "name": "Curio Terminal // Herta-OS",
+  "short_name": "Curio OS",
+  "description": "Knowledge vault, SM-2 active-recall deck, 3D hologram lab, MQTT hardware bridge, and Herta AI.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#09090f",
+  "theme_color": "#09090f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./?share_target=1",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}

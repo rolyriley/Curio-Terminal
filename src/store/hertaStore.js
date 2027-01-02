@@ -17,6 +17,9 @@ import {
 } from '../services/settings.js';
 import { buildHertaSystemPrompt } from '../services/herta/persona.js';
 import { getActiveUiCurio } from '../services/herta/curioQuery.js';
+import { getCalendarStatus } from '../services/googleCalendar.js';
+import { macroStore } from './macroStore.js';
+import { trashActions } from './trashStore.js';
 import { runHertaTurn } from '../services/llmAdapter.js';
 import { chatStorage } from '../services/herta/chatStorage.js';
 import {
@@ -29,6 +32,7 @@ import {
 import { normalizeImageUrls, buildMultimodalUserInput, MAX_IMAGES_PER_MESSAGE } from '../lib/imageAttach.js';
 import { buildSynthesisChallengePrompt } from '../lib/graphIntel.js';
 import { estimateDetailedTokenBreakdown } from '../lib/contextWeight.js';
+import { sliceMessagesForFork } from '../lib/slashMacros.js';
 import { uid } from '../lib/schema.js';
 import { playSFX } from '../lib/audio.js';
 
@@ -209,7 +213,9 @@ export const hertaActions = {
   deleteChat(chatId) {
     if (!chatId) return;
     const cur = hertaStore.getState();
+    const removedMeta = cur.chats.find((c) => c.id === chatId) || null;
     const wasActive = cur.activeChatId === chatId;
+    const removedMsgs = wasActive ? [...(cur.messages || [])] : null;
     if (wasActive) abortActiveStream();
 
     interactionByChat.delete(chatId);
@@ -220,10 +226,70 @@ export const hertaActions = {
     });
     chatStorage.deleteThread(chatId);
 
+    if (removedMeta) {
+      const entry = trashActions.softDelete(
+        'chat',
+        { meta: removedMeta, messages: removedMsgs || [] },
+        removedMeta.title || 'Chat thread',
+      );
+      vaultActions.toast(`Moved chat "${removedMeta.title || 'Thread'}" to Trash.`, 'info', {
+        durationMs: 5000,
+        actionLabel: 'Undo',
+        onAction: () => entry && trashActions.restore(entry.trashId),
+      });
+    }
+
     if (wasActive) {
       if (remaining.length > 0) loadChatById(remaining[0].id);
       else hertaActions.startNewChat();
     }
+  },
+
+  forkChatFromMessage(messageId) {
+    const cur = hertaStore.getState();
+    if (cur.isStreaming || sandboxStore.getState().active) {
+      vaultActions.toast('Stop streaming (or exit Sandbox) before forking a thread.', 'warn');
+      return null;
+    }
+    const sliced = sliceMessagesForFork(cur.messages, messageId);
+    if (sliced.length === 0) return null;
+
+    const parentThread = cur.activeChatId ? cur.chats.find((c) => c.id === cur.activeChatId) : null;
+    const baseTitle = parentThread?.title || 'Chat';
+    const now = Date.now();
+    const newChatId = uid('chat');
+    const newThread = {
+      id: newChatId,
+      title: generateChatTitle(`[Fork] ${baseTitle}`),
+      createdAt: now,
+      updatedAt: now,
+      model: settingsStore.getState().geminiModel || DEFAULT_GEMINI_MODEL,
+      messageCount: sliced.length,
+    };
+
+    const clonedMsgs = sliced.map((m, idx) => {
+      const clonedId = uid(m.role === 'user' ? 'u' : 'h');
+      const urls = sessionImages.get(m.id) || (Array.isArray(m.imageUrls) ? m.imageUrls : []);
+      if (urls.length > 0) sessionImages.set(clonedId, [...urls]);
+      return {
+        ...m,
+        id: clonedId,
+        createdAt: now + idx,
+        streaming: false,
+      };
+    });
+
+    upsertLocalThread(newThread);
+    chatStorage.saveThread(newThread);
+    clonedMsgs.forEach((m) => chatStorage.saveMessage(newChatId, m));
+    chatStorage.setActiveChatId(newChatId);
+    hertaStore.setState({
+      activeChatId: newChatId,
+      messages: clonedMsgs,
+    });
+    subscribeMessagesForChat(newChatId);
+    vaultActions.toast(`Forked branch "${newThread.title}" (${clonedMsgs.length} msg).`, 'success');
+    return newThread;
   },
 
   stopStreaming() {
@@ -437,6 +503,9 @@ export const hertaActions = {
       autoLearnEnabled: isSandbox ? false : ms.autoLearnEnabled,
       breakMyModel: effectiveBreakMyModel,
       sandboxActive: isSandbox,
+      actionFirst: Boolean(settings.herta?.actionFirst),
+      calendarStatus: getCalendarStatus(),
+      trustedMacros: macroStore.getState().macros,
     });
 
     const tokenBreakdown = estimateDetailedTokenBreakdown({
@@ -780,3 +849,14 @@ export const hertaActions = {
     }
   },
 };
+
+trashActions.registerRestoreHandler('chat', (data) => {
+  const meta = data?.meta;
+  const msgs = Array.isArray(data?.messages) ? data.messages : [];
+  if (!meta?.id) return;
+  upsertLocalThread(meta);
+  chatStorage.saveThread(meta);
+  msgs.forEach((m) => chatStorage.saveMessage(meta.id, m));
+  chatStorage.setActiveChatId(meta.id);
+  hertaStore.setState({ activeChatId: meta.id, messages: msgs });
+});

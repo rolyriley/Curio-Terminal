@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { settingsStore, updateSettings } from '../../services/settings.js';
@@ -9,6 +9,11 @@ import { ForgeView } from '../forge/ForgeView.jsx';
 import { HubView } from '../hub/HubView.jsx';
 import { HologramLabView } from '../lab/HologramLabView.jsx';
 import { TelemetryView } from '../telemetry/TelemetryView.jsx';
+import { AnalyticsView } from '../analytics/AnalyticsView.jsx';
+import { KanbanView } from '../workshop/KanbanView.jsx';
+import { HertaDock } from '../herta/HertaDock.jsx';
+import { SketchPad } from '../common/SketchPad.jsx';
+import { hertaActions } from '../../store/hertaStore.js';
 import { labStore, labActions } from '../../store/labStore.js';
 import { isCurioDue } from '../../lib/sm2.js';
 
@@ -22,7 +27,21 @@ const OPS_TABS = [
   { id: 'vault', label: 'Vault', icon: '◈' },
   { id: 'repair', label: 'Repair', icon: '⚡' },
   { id: 'forge', label: 'Forge', icon: '+' },
+  { id: 'analytics', label: 'Analytics', icon: '📊' },
+  { id: 'kanban', label: 'Kanban', icon: '▦' },
   { id: 'hub', label: 'Hub', icon: '⚙' },
+];
+
+const SPLIT_OPTIONS = [
+  ['scratchpad', 'Scratchpad'],
+  ['herta', 'Herta AI'],
+  ['telemetry', 'Telemetry'],
+  ['lab', '3D Lab'],
+  ['graph', 'Graph'],
+  ['vault', 'Vault'],
+  ['repair', 'Repair'],
+  ['analytics', 'Analytics'],
+  ['kanban', 'Kanban'],
 ];
 
 export function CenterStage() {
@@ -32,6 +51,11 @@ export function CenterStage() {
   const savedModels = useStore(labStore, (s) => s.savedModels);
   const workspacePreset = useStore(settingsStore, (s) => s.workspacePreset || 'workbench');
 
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitModule, setSplitModule] = useState('scratchpad');
+  const [splitPct, setSplitPct] = useState(55);
+  const splitContainerRef = useRef(null);
+
   const dueCount = curios.filter((c) => isCurioDue(c)).length;
   const visibleCommandTabs = workspacePreset === 'exam'
     ? COMMAND_TABS.filter((t) => t.id === 'graph')
@@ -39,6 +63,55 @@ export function CenterStage() {
   const effectiveTab = (workspacePreset === 'exam' && (centerTab === 'lab' || centerTab === 'telemetry'))
     ? 'repair'
     : centerTab;
+
+  const startSplitResize = (e) => {
+    e.preventDefault();
+    const container = splitContainerRef.current;
+    if (!container) return;
+    const onMove = (ev) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(Math.max(25, Math.min(75, pct)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const renderModule = (modId) => {
+    if (modId === 'graph') return <KnowledgeGraphView onOpenModel={labActions.openModelForCurio} />;
+    if (modId === 'lab') return <HologramLabView />;
+    if (modId === 'telemetry') return <TelemetryView />;
+    if (modId === 'vault') return <VaultView />;
+    if (modId === 'repair') return <RepairView />;
+    if (modId === 'forge') return <ForgeView savedModels={savedModels} />;
+    if (modId === 'analytics') return <AnalyticsView />;
+    if (modId === 'kanban') return <KanbanView />;
+    if (modId === 'herta') return <HertaDock />;
+    if (modId === 'scratchpad') {
+      return (
+        <div className="h-full overflow-y-auto p-2 bg-void">
+          <SketchPad
+            title="Split-Pane Scratchpad"
+            onSendToHerta={(att) => {
+              hertaActions.stageAttachments([att]);
+              updateSettings({ ui: { dockOpen: true } });
+              vaultActions.toast('Sketch attached to Herta.', 'success');
+            }}
+            onSketchToLatex={(att, prompt) => {
+              updateSettings({ ui: { dockOpen: true } });
+              hertaActions.sendMessage(prompt, { images: [att] });
+            }}
+          />
+        </div>
+      );
+    }
+    return <HubView />;
+  };
 
   const renderTabBtn = (t, badge = null) => {
     const active = effectiveTab === t.id;
@@ -72,7 +145,7 @@ export function CenterStage() {
 
   return (
     <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-      <nav className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-violet-500/15 bg-void/60 backdrop-blur-sm overflow-x-auto">
+      <nav className="hidden md:flex shrink-0 items-center justify-between gap-2 px-3 py-2 border-b border-violet-500/15 bg-void/60 backdrop-blur-sm overflow-x-auto">
         <div className="flex items-center gap-1 shrink-0">
           {visibleCommandTabs.map((t) => renderTabBtn(t))}
           {workspacePreset === 'workbench' && (
@@ -84,6 +157,30 @@ export function CenterStage() {
               🔩 Parts Bin
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal('formulas')}
+            title="Formula Drawer & Periodic Table (Alt+F)"
+            className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-violet-500/25 text-violet-200 hover:bg-violet-500/10 shrink-0 cursor-pointer"
+          >
+            ∑ Formulas
+          </button>
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal('calculator')}
+            title="Scientific Calculator, Base Converter & Logic Gates (Alt+C)"
+            className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-emerald-500/25 text-emerald-200 hover:bg-emerald-500/10 shrink-0 cursor-pointer"
+          >
+            🧮 Calc
+          </button>
+          <button
+            type="button"
+            onClick={() => setSplitOpen((v) => !v)}
+            title="Toggle Desktop Split-Screen Pane (>= 1024px)"
+            className={`hidden lg:inline-flex px-2 py-1.5 rounded-lg text-[11px] font-mono border shrink-0 cursor-pointer ${splitOpen ? 'chip-active' : 'border-slate-700 text-slate-300 hover:text-white'}`}
+          >
+            ◫ Split
+          </button>
         </div>
         <div className="h-4 w-px bg-slate-800 shrink-0" />
         <div className="flex items-center gap-1 shrink-0">
@@ -94,21 +191,47 @@ export function CenterStage() {
         </div>
       </nav>
 
-      <div className="flex-1 min-h-0 overflow-hidden relative">
-        {effectiveTab === 'graph' && <KnowledgeGraphView onOpenModel={labActions.openModelForCurio} />}
-        {effectiveTab === 'lab' && <HologramLabView />}
-        {effectiveTab === 'telemetry' && <TelemetryView />}
-        {effectiveTab === 'vault' && <VaultView />}
-        {effectiveTab === 'repair' && <RepairView />}
-        {effectiveTab === 'forge' && <ForgeView savedModels={savedModels} />}
-        {effectiveTab === 'hub' && <HubView />}
+      <div ref={splitContainerRef} className="flex-1 min-h-0 flex overflow-hidden relative">
+        <div
+          className="h-full min-w-0 overflow-hidden relative"
+          style={splitOpen ? { width: `${splitPct}%` } : { width: '100%' }}
+        >
+          {renderModule(effectiveTab)}
+        </div>
+        {splitOpen && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onPointerDown={startSplitResize}
+              title="Drag to resize split panes"
+              className="hidden lg:block w-1.5 shrink-0 bg-violet-500/25 hover:bg-cyan-400/70 cursor-col-resize transition-colors"
+            />
+            <div className="hidden lg:flex flex-1 min-w-0 flex-col h-full overflow-hidden border-l border-slate-800">
+              <div className="shrink-0 px-2 py-1.5 bg-abyss border-b border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono">
+                <select
+                  aria-label="Split pane module"
+                  value={splitModule}
+                  onChange={(e) => setSplitModule(e.target.value)}
+                  className="input-hud !py-1 !text-[11px] !w-auto"
+                >
+                  {SPLIT_OPTIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <button type="button" onClick={() => setSplitOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">✕ Close Split</button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-hidden relative">
+                {renderModule(splitModule)}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Commute Mode 1-Thumb Bottom Nav */}
+      {/* Commute Mode 1-Thumb Bottom Nav (md+; <768px uses MobileBottomNav) */}
       {workspacePreset === 'commute' && (
         <nav
           aria-label="Commute quick navigation"
-          className="shrink-0 border-t border-violet-500/25 bg-abyss/95 backdrop-blur-md grid grid-cols-4 gap-1 p-1.5"
+          className="hidden md:grid shrink-0 border-t border-violet-500/25 bg-abyss/95 backdrop-blur-md grid-cols-4 gap-1 p-1.5"
         >
           <button
             type="button"

@@ -1,5 +1,6 @@
 import { createStore } from './createStore.js';
 import { vaultActions } from './vaultStore.js';
+import { focusActions } from './focusStore.js';
 import { computeExamPaceMetrics } from '../lib/examPace.js';
 
 export const timerStore = createStore({
@@ -8,6 +9,9 @@ export const timerStore = createStore({
   remainingSec: 25 * 60,
   running: false,
   label: 'Deep Study',
+  subject: 'General',
+  note: '',
+  startedAt: null,
   examDurationMin: 45,
   examTotalQuestions: 40,
   examCurrentQ: 1,
@@ -17,12 +21,51 @@ export const timerStore = createStore({
 });
 
 let intervalId = null;
+const completeListeners = new Set();
+
+export function onTimerComplete(fn) {
+  if (typeof fn !== 'function') return () => {};
+  completeListeners.add(fn);
+  return () => completeListeners.delete(fn);
+}
+
+function notifyComplete(info) {
+  completeListeners.forEach((fn) => {
+    try { fn(info); } catch { /* noop */ }
+  });
+}
 
 function stopInterval() {
   if (intervalId) {
     clearInterval(intervalId);
     intervalId = null;
   }
+}
+
+function resolveSessionMode(state) {
+  if (state.mode === 'exam') return 'exam';
+  if (/break/i.test(String(state.label || ''))) return 'break';
+  return 'pomodoro';
+}
+
+function logCurrentSession(state, { completed = false, elapsedOverrideSec = null } = {}) {
+  const elapsedSec = elapsedOverrideSec !== null
+    ? Math.max(0, elapsedOverrideSec)
+    : Math.max(0, (state.totalSec || 0) - (state.remainingSec || 0));
+  if (!completed && elapsedSec < 15) return null;
+  const endedAt = Date.now();
+  const actualMin = Math.round((elapsedSec / 60) * 100) / 100;
+  const plannedMin = Math.max(1, Math.round(((state.totalSec || 60) / 60) * 10) / 10);
+  return focusActions.logSession({
+    mode: resolveSessionMode(state),
+    subject: state.subject || 'General',
+    plannedMin,
+    actualMin: completed && actualMin < 0.01 ? plannedMin : actualMin,
+    completed: Boolean(completed),
+    startedAt: state.startedAt || Math.max(0, endedAt - elapsedSec * 1000),
+    endedAt,
+    note: state.note || (state.mode === 'exam' ? `${state.examCompletedCount}/${state.examTotalQuestions} Qs` : state.label),
+  });
 }
 
 export function formatMMSS(sec) {
@@ -53,10 +96,20 @@ function buildExamSummary(state) {
 }
 
 export const timerActions = {
+  setSubject(subject) {
+    const clean = String(subject || 'General').trim().slice(0, 48) || 'General';
+    timerStore.setState({ subject: clean });
+  },
+
+  setNote(note) {
+    timerStore.setState({ note: String(note || '').slice(0, 240) });
+  },
+
   setMode(mode) {
     const nextMode = mode === 'exam' ? 'exam' : 'pomodoro';
     const cur = timerStore.getState();
     if (cur.mode === nextMode) return;
+    if (cur.running || cur.remainingSec < cur.totalSec) logCurrentSession(cur, { completed: false });
     stopInterval();
     if (nextMode === 'exam') {
       const total = Math.max(1, Math.min(300, Math.floor(cur.examDurationMin || 45))) * 60;
@@ -65,6 +118,7 @@ export const timerActions = {
         totalSec: total,
         remainingSec: total,
         running: false,
+        startedAt: null,
         label: 'Exam Pace',
         examCurrentQ: 1,
         examCompletedCount: 0,
@@ -77,6 +131,7 @@ export const timerActions = {
         totalSec: 25 * 60,
         remainingSec: 25 * 60,
         running: false,
+        startedAt: null,
         label: 'Deep Study',
         examSummary: null,
       });
@@ -84,6 +139,8 @@ export const timerActions = {
   },
 
   setPreset(minutes, label) {
+    const cur = timerStore.getState();
+    if (cur.running || cur.remainingSec < cur.totalSec) logCurrentSession(cur, { completed: false });
     stopInterval();
     const total = Math.max(1, Math.min(180, Math.floor(minutes))) * 60;
     timerStore.setState({
@@ -91,6 +148,7 @@ export const timerActions = {
       totalSec: total,
       remainingSec: total,
       running: false,
+      startedAt: null,
       label: label || `${minutes}m Sprint`,
       examSummary: null,
     });
@@ -108,6 +166,7 @@ export const timerActions = {
       totalSec,
       remainingSec: totalSec,
       running: false,
+      startedAt: null,
       label: `Exam ${dur}m/${totalQs}Q`,
       examCurrentQ: 1,
       examCompletedCount: 0,
@@ -130,8 +189,11 @@ export const timerActions = {
         examCurrentQ: nextQ,
         examSkippedQs: skipped,
         running: false,
+        startedAt: null,
         examSummary: buildExamSummary(finishedState),
       });
+      logCurrentSession(finishedState, { completed: true });
+      notifyComplete({ mode: 'exam', label: cur.label });
       vaultActions.awardXP(40, 'Exam Pace Complete');
       return;
     }
@@ -161,7 +223,9 @@ export const timerActions = {
     if (cur.mode !== 'exam') return null;
     stopInterval();
     const summary = buildExamSummary(cur);
-    timerStore.setState({ running: false, examSummary: summary });
+    logCurrentSession(cur, { completed: cur.examCompletedCount > 0 || cur.remainingSec === 0 });
+    timerStore.setState({ running: false, startedAt: null, examSummary: summary });
+    notifyComplete({ mode: 'exam', label: cur.label });
     return summary;
   },
 
@@ -173,6 +237,7 @@ export const timerActions = {
       examSkippedQs: [],
       remainingSec: s.totalSec,
       running: false,
+      startedAt: null,
     }));
   },
 
@@ -187,6 +252,7 @@ export const timerActions = {
     timerStore.setState({
       remainingSec: startSec,
       running: true,
+      startedAt: cur.startedAt || Date.now(),
       ...(cur.mode === 'exam' && cur.examSummary ? { examSummary: null, examCurrentQ: 1, examCompletedCount: 0, examSkippedQs: [] } : {}),
     });
     intervalId = setInterval(() => {
@@ -195,10 +261,14 @@ export const timerActions = {
         stopInterval();
         if (s.mode === 'exam') {
           const summary = buildExamSummary({ ...s, remainingSec: 0 });
-          timerStore.setState({ remainingSec: 0, running: false, examSummary: summary });
+          timerStore.setState({ remainingSec: 0, running: false, startedAt: null, examSummary: summary });
+          logCurrentSession({ ...s, remainingSec: 0 }, { completed: true });
+          notifyComplete({ mode: 'exam', label: s.label });
           vaultActions.awardXP(40, 'Exam Pace Complete');
         } else {
-          timerStore.setState({ remainingSec: 0, running: false });
+          timerStore.setState({ remainingSec: 0, running: false, startedAt: null });
+          logCurrentSession({ ...s, remainingSec: 0 }, { completed: true });
+          notifyComplete({ mode: resolveSessionMode(s), label: s.label });
           vaultActions.awardXP(30, `${s.label} Complete`);
         }
       } else {
@@ -208,10 +278,15 @@ export const timerActions = {
   },
 
   reset() {
+    const cur = timerStore.getState();
+    if (cur.running || cur.remainingSec < cur.totalSec) {
+      logCurrentSession(cur, { completed: false });
+    }
     stopInterval();
     timerStore.setState((s) => ({
       remainingSec: s.totalSec,
       running: false,
+      startedAt: null,
       ...(s.mode === 'exam' ? { examCurrentQ: 1, examCompletedCount: 0, examSkippedQs: [], examSummary: null } : {}),
     }));
   },

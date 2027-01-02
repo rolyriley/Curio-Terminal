@@ -14,6 +14,7 @@ import {
 } from '../../services/settings.js';
 import { rankCommands } from '../../lib/fuzzySearch.js';
 import { UNASSIGNED_SECTOR } from '../../lib/constants.js';
+import { connectGoogleCalendar, disconnectGoogleCalendar, gcalStore } from '../../services/googleCalendar.js';
 
 const TAB_COMMANDS = [
   { id: 'tab-graph', group: 'Tabs', icon: '🕸', title: 'Knowledge Graph', subtitle: 'Interactive node map', keywords: ['graph', 'nodes', 'network', 'tab', 'switch'], tab: 'graph' },
@@ -22,6 +23,8 @@ const TAB_COMMANDS = [
   { id: 'tab-vault', group: 'Tabs', icon: '◈', title: 'Vault', subtitle: 'Browse and filter all Curios', keywords: ['vault', 'cards', 'curios', 'list', 'tab'], tab: 'vault' },
   { id: 'tab-repair', group: 'Tabs', icon: '⚡', title: 'Repair', subtitle: 'Active-recall drill terminal', keywords: ['repair', 'drill', 'study', 'flash', 'review', 'tab'], tab: 'repair' },
   { id: 'tab-forge', group: 'Tabs', icon: '+', title: 'Forge', subtitle: 'Create or edit a Curio card', keywords: ['forge', 'new', 'create', 'edit', 'tab'], tab: 'forge' },
+  { id: 'tab-analytics', group: 'Tabs', icon: '📊', title: 'Analytics & Past Papers', subtitle: 'Error charts, 16w streak heatmap & syllabus coverage', keywords: ['analytics', 'stats', 'heatmap', 'errors', 'past paper', 'syllabus', 'streak'], tab: 'analytics' },
+  { id: 'tab-kanban', group: 'Tabs', icon: '▦', title: 'Project Kanban', subtitle: 'Backlog / Doing / Done build tracker', keywords: ['kanban', 'board', 'tasks', 'projects', 'backlog'], tab: 'kanban' },
   { id: 'tab-hub', group: 'Tabs', icon: '⚙', title: 'Hub', subtitle: 'Sectors, queue, countdowns & backup', keywords: ['hub', 'sectors', 'queue', 'backup', 'export', 'import', 'tab'], tab: 'hub' },
 ];
 
@@ -77,6 +80,49 @@ export function CommandPaletteModal() {
             next.localLab.enabled ? `Local Lab Mode ON → ${next.localLab.llmModel}` : 'Local Lab Mode OFF — restored cloud endpoints.',
             next.localLab.enabled ? 'success' : 'info',
           );
+        }),
+      },
+      {
+        id: 'act-gcal-connect',
+        group: 'Calendar',
+        icon: '📅',
+        title: 'Connect / Reconnect Google Calendar',
+        subtitle: 'On-demand OAuth scope upgrade (stored in sessionStorage only)',
+        keywords: ['google', 'calendar', 'oauth', 'connect', 'schedule', 'timetable'],
+        badge: 'GCAL',
+        run: closeAnd(async () => {
+          try {
+            await connectGoogleCalendar({ readOnly: Boolean(settings.calendar?.readOnly) });
+            vaultActions.toast('Google Calendar connected.', 'success');
+          } catch (err) {
+            vaultActions.toast(err?.message || 'Google Calendar connect failed.', 'error');
+          }
+        }),
+      },
+      {
+        id: 'act-gcal-check',
+        group: 'Calendar',
+        icon: '🗓',
+        title: 'Check Calendar Schedule (Herta)',
+        subtitle: 'Ask Herta to read today and tomorrow events',
+        keywords: ['check', 'schedule', 'calendar', 'events', 'agenda', 'timetable'],
+        badge: 'AI',
+        run: closeAnd(() => {
+          updateSettings({ ui: { dockOpen: true } });
+          hertaActions.sendMessage('Check my Google Calendar events for today and tomorrow and suggest focused study blocks.');
+        }),
+      },
+      {
+        id: 'act-gcal-disconnect',
+        group: 'Calendar',
+        icon: '🔌',
+        title: 'Disconnect Google Calendar',
+        subtitle: 'Clear OAuth access token from sessionStorage',
+        keywords: ['disconnect', 'logout', 'calendar', 'token', 'clear'],
+        badge: 'GCAL',
+        run: closeAnd(() => {
+          disconnectGoogleCalendar();
+          vaultActions.toast('Google Calendar disconnected.', 'info');
         }),
       },
       {
@@ -321,6 +367,106 @@ export function CommandPaletteModal() {
         keywords: ['scratchpad', 'notes', 'drawer', 'blank'],
         badge: 'SYS',
         run: closeAnd(() => vaultActions.setScratchpadOpen()),
+      },
+      {
+        id: 'act-formulas',
+        group: 'STEM Tools',
+        icon: '∑',
+        title: 'Open Formula Drawer & Periodic Table',
+        subtitle: 'KaTeX sheets, 118-element Periodic Table & Molar Mass calculator',
+        keywords: ['formula', 'periodic', 'table', 'molar', 'mass', 'chemistry', 'physics', 'maths', 'alt+f'],
+        badge: 'ALT+F',
+        run: () => vaultActions.setModal('formulas'),
+      },
+      {
+        id: 'act-calculator',
+        group: 'STEM Tools',
+        icon: '🧮',
+        title: 'Open Scientific Calculator & Logic Gates',
+        subtitle: 'DEG/RAD calc, SI suffixes, BIN/DEC/HEX & Boolean truth tables',
+        keywords: ['calculator', 'calc', 'scientific', 'binary', 'hex', 'logic', 'truth', 'table', 'alt+c'],
+        badge: 'ALT+C',
+        run: () => vaultActions.setModal('calculator'),
+      },
+      {
+        id: 'act-code-pad',
+        group: 'STEM Tools',
+        icon: '</>',
+        title: 'Open Code Scratchpad (JS / ESP32 C++)',
+        subtitle: 'Multi-tab syntax-highlighted local buffer + Send to Herta',
+        keywords: ['code', 'scratchpad', 'cpp', 'esp32', 'js', 'arduino', 'buffer'],
+        badge: 'DEV',
+        run: () => vaultActions.setModal('code-pad'),
+      },
+      {
+        id: 'act-theme-default',
+        group: 'Ergonomics',
+        icon: '◐',
+        title: 'Theme: Herta Terminal (Default)',
+        subtitle: 'Deep space violet/cyan HUD',
+        keywords: ['theme', 'dark', 'default', 'herta'],
+        badge: 'THEME',
+        run: closeAnd(() => updateSettings({ theme: 'default' })),
+      },
+      {
+        id: 'act-theme-amber',
+        group: 'Ergonomics',
+        icon: '🌙',
+        title: 'Theme: Warm Amber Night',
+        subtitle: 'Reduced blue light for late-night drills',
+        keywords: ['theme', 'amber', 'night', 'warm', 'eye', 'care'],
+        badge: 'THEME',
+        run: closeAnd(() => updateSettings({ theme: 'amber' })),
+      },
+      {
+        id: 'act-theme-daylight',
+        group: 'Ergonomics',
+        icon: '☀',
+        title: 'Theme: High-Contrast Daylight',
+        subtitle: 'Bright crisp mode with dark KaTeX ink',
+        keywords: ['theme', 'light', 'daylight', 'contrast', 'eye', 'care'],
+        badge: 'THEME',
+        run: closeAnd(() => updateSettings({ theme: 'daylight' })),
+      },
+      {
+        id: 'act-ambient',
+        group: 'Ergonomics',
+        icon: '🎧',
+        title: 'Open Ambient Focus Mixer',
+        subtitle: 'Brown Noise, Pink Noise & Soft Rain (auto-fades on timer end)',
+        keywords: ['ambient', 'audio', 'brown', 'pink', 'rain', 'noise', 'focus', 'mixer'],
+        badge: 'AUDIO',
+        run: () => vaultActions.setModal('ambient'),
+      },
+      {
+        id: 'act-trash',
+        group: 'Ergonomics',
+        icon: '🗑',
+        title: 'Open Trash Bin',
+        subtitle: 'Restore soft-deleted Curios, chats, parts & Kanban cards',
+        keywords: ['trash', 'bin', 'undo', 'restore', 'deleted'],
+        badge: 'SYS',
+        run: () => vaultActions.setModal('trash'),
+      },
+      {
+        id: 'act-shortcuts',
+        group: 'Ergonomics',
+        icon: '⌨',
+        title: 'Keyboard Shortcuts & Remapper (?)',
+        subtitle: 'Inspect and rebind unlocked hotkeys',
+        keywords: ['shortcut', 'hotkey', 'remap', 'keys', 'cheat', 'sheet'],
+        badge: '?',
+        run: () => vaultActions.setModal('shortcuts'),
+      },
+      {
+        id: 'act-open-deck',
+        group: 'Ergonomics',
+        icon: '🖥',
+        title: 'Open Curio Deck Kiosk Mode (?deck=1)',
+        subtitle: '4:3 / 16:9 distraction-free desk display + ESP32-S3 LED bridge',
+        keywords: ['deck', 'kiosk', 'ipad', 'display', 'led', 'ws2812b', 'esp32'],
+        badge: 'DECK',
+        run: closeAnd(() => vaultActions.openDeck()),
       },
     ];
 

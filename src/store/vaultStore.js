@@ -7,6 +7,8 @@ import { COLOR_STYLES, getLevelFromXP, getRankName } from '../lib/constants.js';
 import { playSFX, setAudioEnabled } from '../lib/audio.js';
 import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
 import { computeSmoothedSchedule } from '../lib/decayForecast.js';
+import { reviewLogActions } from './reviewLogStore.js';
+import { trashActions } from './trashStore.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -35,8 +37,10 @@ export const vaultStore = createStore({
   focusTick: 0,
   modal: null,
   scratchpadOpen: false,
+  pendingSketchImage: null,
   showcaseMode: false,
   showcaseData: null,
+  deckMode: false,
   confirmDialog: null,
   toasts: [],
 });
@@ -47,10 +51,19 @@ const set = (p) => vaultStore.setState(p);
 const get = () => vaultStore.getState();
 const saveProfile = (profile) => CloudSync.saveProfile(profile);
 
-function toast(message, type = 'info') {
+function toast(message, type = 'info', opts = {}) {
   const id = uid('toast');
-  set((s) => ({ toasts: [...s.toasts.slice(-4), { id, message, type }] }));
-  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3000);
+  const durationMs = Math.max(1500, Number(opts?.durationMs) || 3000);
+  const entry = {
+    id,
+    message,
+    type,
+    ...(opts?.actionLabel && typeof opts?.onAction === 'function'
+      ? { actionLabel: opts.actionLabel, onAction: opts.onAction }
+      : {}),
+  };
+  set((s) => ({ toasts: [...s.toasts.slice(-4), entry] }));
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), durationMs);
 }
 
 function awardXP(amount, reason) {
@@ -98,6 +111,9 @@ export const vaultActions = {
   setModal: (modal) => set({ modal }),
   openShowcase: (data = null) => set({ showcaseMode: true, showcaseData: data || null }),
   exitShowcase: () => set({ showcaseMode: false, showcaseData: null }),
+  openDeck: () => set({ deckMode: true }),
+  exitDeck: () => set({ deckMode: false }),
+  setPendingSketchImage: (dataUrl) => set({ pendingSketchImage: dataUrl || null }),
   setScratchpadOpen: (open) => set((s) => ({ scratchpadOpen: typeof open === 'boolean' ? open : !s.scratchpadOpen })),
   setInspectCurioId: (id) => set({ inspectCurioId: id }),
   setVaultFilter: (patch) => set(patch),
@@ -216,6 +232,7 @@ export const vaultActions = {
   },
 
   deleteCurio(id) {
+    const removed = get().curios.find((c) => c.id === id) || null;
     const updatedOthers = [];
     const next = get().curios
       .filter((c) => c.id !== id)
@@ -233,7 +250,16 @@ export const vaultActions = {
     }));
     CloudSync.deleteCurio(id);
     updatedOthers.forEach((c) => CloudSync.saveCurio(c));
-    toast('Curio removed.', 'info');
+    if (removed) {
+      const entry = trashActions.softDelete('curio', removed, removed.title);
+      toast(`Moved "${removed.title}" to Trash.`, 'info', {
+        durationMs: 5000,
+        actionLabel: 'Undo',
+        onAction: () => entry && trashActions.restore(entry.trashId),
+      });
+    } else {
+      toast('Curio removed.', 'info');
+    }
   },
 
   togglePinCurio(id) {
@@ -283,11 +309,19 @@ export const vaultActions = {
 
   attachModelToCurio: (curioId, modelRef) => vaultActions.updateCurio(curioId, { modelRef: modelRef || null }),
 
-  gradeRepair(id, rating) {
+  gradeRepair(id, rating, opts = {}) {
     const c = get().curios.find((x) => x.id === id);
     if (!c) return;
     const combo = get().repairCombo;
     const sched = computeSm2Review(c, rating);
+    const sec = get().sectors.find((s) => s.id === c.sectorId);
+    reviewLogActions.record({
+      curioId: c.id,
+      rating: sched.rating,
+      errorTag: opts?.errorTag || null,
+      subject: sec?.name || 'General',
+      chapter: c.tags?.[0] || c.title,
+    });
     const patch = {
       status: sched.status,
       streak: sched.streak,
@@ -505,3 +539,10 @@ export const vaultActions = {
     });
   },
 };
+
+trashActions.registerRestoreHandler('curio', (raw) => {
+  const curio = normalizeCurio({ ...raw, updatedAt: Date.now() });
+  if (!curio?.id) return;
+  set((s) => ({ curios: [curio, ...s.curios.filter((c) => c.id !== curio.id)].sort(byCreatedDesc) }));
+  CloudSync.saveCurio(curio);
+});

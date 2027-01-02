@@ -8,6 +8,27 @@ export const idOf = (endpoint) => (typeof endpoint === 'object' && endpoint !== 
  * linked 3D model nodes (`model:<id>`). Preserves cached x/y positions
  * so updating a single Curio does not reset the force layout.
  */
+export function resolveCurioNodeColor(curio, sector, colorMode = 'subject', nowMs = Date.now()) {
+  if (curio.isEphemeral) return '#f59e0b';
+  if (colorMode === 'subject') {
+    return getSectorStyle(sector.color).dot;
+  }
+  if (colorMode === 'recency') {
+    const lastTs = Number(curio.updatedAt || curio.createdAt || 0);
+    if (!lastTs) return '#64748b';
+    const ageDays = Math.max(0, (nowMs - lastTs) / 86400000);
+    if (ageDays <= 1) return '#22d3ee';
+    if (ageDays <= 7) return '#34d399';
+    if (ageDays <= 21) return '#fbbf24';
+    return '#f43f5e';
+  }
+  // 'sm2' health (default legacy behavior)
+  if (curio.drillable === false) return '#a855f7';
+  if (curio.status !== 'repaired') return '#fb7185';
+  if (curio.nextReviewAt && curio.nextReviewAt <= nowMs) return '#fbbf24';
+  return '#34d399';
+}
+
 export function buildGraphData({
   sectors = [],
   curios = [],
@@ -16,10 +37,12 @@ export function buildGraphData({
   localRootId = null,
   localDepth = 1,
   positions = new Map(),
+  nowMs = Date.now(),
 }) {
   const nodesMap = new Map();
   const links = [];
   const edgeKeys = new Set();
+  const colorMode = opts.colorMode || 'sm2';
 
   const findSector = (sectorId) => sectors.find((s) => s.id === sectorId) || UNASSIGNED_SECTOR;
 
@@ -53,8 +76,7 @@ export function buildGraphData({
   ];
   allCurios.forEach((c) => {
     const sec = findSector(c.sectorId);
-    const isArchive = c.drillable === false;
-    const color = c.isEphemeral ? '#f59e0b' : isArchive ? '#a855f7' : c.status === 'repaired' ? '#34d399' : '#fb7185';
+    const color = resolveCurioNodeColor(c, sec, colorMode, nowMs);
     addNode({
       id: c.id,
       type: 'curio',

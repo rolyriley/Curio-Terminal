@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store/createStore.js';
 import { vaultStore, vaultActions } from '../../store/vaultStore.js';
 import { getSectorStyle, UNASSIGNED_SECTOR } from '../../lib/constants.js';
 import { CurioCard } from './CurioCard.jsx';
+import { LanguageVocabView } from './LanguageVocabView.jsx';
 
 export function VaultView() {
   const sectors = useStore(vaultStore, (s) => s.sectors);
@@ -13,6 +14,7 @@ export function VaultView() {
   const vaultSector = useStore(vaultStore, (s) => s.vaultSector);
   const vaultStatus = useStore(vaultStore, (s) => s.vaultStatus);
   const vaultPinnedOnly = useStore(vaultStore, (s) => s.vaultPinnedOnly);
+  const [langBankMode, setLangBankMode] = useState(false);
 
   const sectorMap = useMemo(() => new Map(sectors.map((s) => [s.id, s])), [sectors]);
 
@@ -161,6 +163,14 @@ export function VaultView() {
           </button>
           <button
             type="button"
+            onClick={() => setLangBankMode((v) => !v)}
+            title="Malay, Mandarin & English vocab/connector bank with Pinyin toggle and Scratchpad practice"
+            className={`btn !py-1.5 cursor-pointer ${langBankMode ? 'chip-active' : '!text-amber-200 !border-amber-500/35'}`}
+          >
+            🌐 Lang / Vocab
+          </button>
+          <button
+            type="button"
             onClick={() => vaultActions.setModal('panic-sheet')}
             title="Open printable A4 Panic Sheet"
             className="btn !py-1.5 cursor-pointer !text-cyan-200 !border-cyan-500/35"
@@ -205,8 +215,10 @@ export function VaultView() {
         </div>
       </div>
 
-      {/* Grid / Empty States */}
-      {curios.length === 0 ? (
+      {/* Grid / Language Bank / Empty States */}
+      {langBankMode ? (
+        <LanguageVocabView curios={curios} sectors={sectors} />
+      ) : curios.length === 0 ? (
         <div className="glass hud-corners rounded-2xl p-10 text-center space-y-4">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-violet-500/25 to-cyan-500/20 border border-violet-400/50 flex items-center justify-center text-2xl text-cyan-300 glow-violet">
             ◈

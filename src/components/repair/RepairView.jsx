@@ -9,6 +9,9 @@ import { SketchPad } from '../common/SketchPad.jsx';
 import { EquationSandbox } from '../common/EquationSandbox.jsx';
 import { DecayForecastChart } from '../common/DecayForecastChart.jsx';
 import { lintRecallAnswer } from '../../lib/answerLinter.js';
+import { checkCommandWordCalibration } from '../../lib/commandWordChecker.js';
+import { parseClozeSpecWithFallback } from '../../lib/clozeParser.js';
+import { BlitzDrillPanel } from './BlitzDrillPanel.jsx';
 import { diffActions } from '../../store/diffStore.js';
 import { hertaActions } from '../../store/hertaStore.js';
 import { updateSettings } from '../../services/settings.js';
@@ -44,8 +47,10 @@ export function RepairView() {
   const [commuteFullscreen, setCommuteFullscreen] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
   const [revealed, setRevealed] = useState(false);
+  const [revealedCloze, setRevealedCloze] = useState({});
   const [hintShown, setHintShown] = useState(false);
   const [draft, setDraft] = useState('');
+  const [errorTag, setErrorTag] = useState(null);
 
   const drillAll = useMemo(() => curios.filter((c) => c.drillable !== false), [curios]);
   const pool = useMemo(
@@ -68,8 +73,10 @@ export function RepairView() {
       : candidates[Math.floor(Math.random() * candidates.length)];
     vaultActions.setRepairCurioId(picked ? picked.id : null);
     setRevealed(false);
+    setRevealedCloze({});
     setHintShown(false);
     setDraft('');
+    setErrorTag(null);
   };
 
   useEffect(() => {
@@ -78,35 +85,75 @@ export function RepairView() {
   }, [pool.length, sectorFilter, repairCurioId]);
 
   const current = pool.find((c) => c.id === repairCurioId) || duePool[0] || pool[0] || null;
+  const clozeData = useMemo(
+    () => parseClozeSpecWithFallback(current?.examSpec || ''),
+    [current?.examSpec],
+  );
   const lintResult = useMemo(
     () => (mode === 'type' && draft.trim() ? lintRecallAnswer(draft, current?.examSpec || '') : { warnings: [] }),
     [mode, draft, current?.examSpec],
   );
+  const cmdCheck = useMemo(
+    () => checkCommandWordCalibration(`${current?.title || ''} ${current?.lore || ''}`, draft),
+    [current?.title, current?.lore, draft],
+  );
 
   const handleGrade = (rating) => {
     if (!current) return;
-    vaultActions.gradeRepair(current.id, rating);
+    vaultActions.gradeRepair(current.id, rating, { errorTag });
     pickNext(true);
   };
 
-  // Keyboard shortcuts 1–4 when answer is revealed and focus is not in an input
+  const askHertaWhy = () => {
+    if (!current) return;
+    updateSettings({ ui: { dockOpen: true } });
+    const prompt = draft.trim()
+      ? `Diagnose my recall attempt for "${current.title}". Compare against the target Exam Spec and explain exactly why I would drop marks (Careless / Forgotten / Unlearned):\n\nMy attempt:\n${draft.trim()}\n\nTarget spec:\n${current.examSpec}`
+      : `Quiz me concisely on "${current.title}" and tell me the #1 mark-scheme trap examiners penalize.`;
+    hertaActions.sendMessage(prompt);
+  };
+
+  const revealNextCloze = () => {
+    const clozeItems = clozeData.segments.filter((s) => s.type === 'cloze');
+    const nextHidden = clozeItems.find((s) => !revealedCloze[s.index]);
+    if (nextHidden) {
+      setRevealedCloze((prev) => ({ ...prev, [nextHidden.index]: true }));
+      return true;
+    }
+    return false;
+  };
+
+  // Full Keyboard-Only Repair Speedrun: Space flip/cloze, 1–4 SM-2 grade, D scratchpad, H Herta critique
   useEffect(() => {
-    if (!revealed || !current) return undefined;
+    if (!current || mode === 'blitz') return undefined;
     const onKeyDown = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const vs = vaultStore.getState();
       if (vs.modal || vs.inspectCurioId || vs.scratchpadOpen) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
-      if (e.key === '1') { e.preventDefault(); handleGrade('again'); }
-      else if (e.key === '2') { e.preventDefault(); handleGrade('hard'); }
-      else if (e.key === '3') { e.preventDefault(); handleGrade('good'); }
-      else if (e.key === '4') { e.preventDefault(); handleGrade('easy'); }
+      const k = String(e.key || '').toLowerCase();
+      if (e.key === ' ') {
+        e.preventDefault();
+        if (!revealed && mode === 'cloze' && revealNextCloze()) return;
+        setRevealed((v) => !v);
+      } else if (k === 'd') {
+        e.preventDefault();
+        setSketchOpen((v) => !v);
+      } else if (k === 'h') {
+        e.preventDefault();
+        askHertaWhy();
+      } else if (revealed) {
+        if (e.key === '1') { e.preventDefault(); handleGrade('again'); }
+        else if (e.key === '2') { e.preventDefault(); handleGrade('hard'); }
+        else if (e.key === '3') { e.preventDefault(); handleGrade('good'); }
+        else if (e.key === '4') { e.preventDefault(); handleGrade('easy'); }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealed, current?.id]);
+  }, [revealed, current?.id, mode, clozeData, revealedCloze, draft]);
 
   const sec = current ? sectors.find((s) => s.id === current.sectorId) || UNASSIGNED_SECTOR : null;
   const st = sec ? getSectorStyle(sec.color) : null;
@@ -150,12 +197,18 @@ export function RepairView() {
       ) : (
         <>
           <div className="glass rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1 bg-void/80 p-1 rounded-xl border border-slate-800">
-              <button type="button" onClick={() => { setMode('type'); setRevealed(false); }} className={`px-3 py-1 rounded-lg text-xs font-mono cursor-pointer ${mode === 'type' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
-                Cold-Recall Type
+            <div className="flex flex-wrap items-center gap-1 bg-void/80 p-1 rounded-xl border border-slate-800">
+              <button type="button" onClick={() => { setMode('type'); setRevealed(false); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-mono cursor-pointer ${mode === 'type' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+                Type Recall
               </button>
-              <button type="button" onClick={() => { setMode('flash'); setRevealed(false); }} className={`px-3 py-1 rounded-lg text-xs font-mono cursor-pointer ${mode === 'flash' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+              <button type="button" onClick={() => { setMode('flash'); setRevealed(false); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-mono cursor-pointer ${mode === 'flash' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
                 Rapid Flash
+              </button>
+              <button type="button" onClick={() => { setMode('cloze'); setRevealed(false); setRevealedCloze({}); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-mono cursor-pointer ${mode === 'cloze' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+                Cloze
+              </button>
+              <button type="button" onClick={() => { setMode('blitz'); setRevealed(false); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-mono cursor-pointer ${mode === 'blitz' ? '!bg-amber-500/20 !text-amber-200 border !border-amber-400/50' : 'text-amber-300/80 border border-transparent hover:text-amber-200'}`}>
+                ⚡ 60s Blitz
               </button>
             </div>
 
@@ -227,6 +280,11 @@ export function RepairView() {
                   vaultActions.toast('Herta already has 4 images attached.', 'warn');
                 }
               }}
+              onSketchToLatex={(att, prompt) => {
+                updateSettings({ ui: { dockOpen: true } });
+                hertaActions.sendMessage(prompt, { images: [att] });
+                setSketchOpen(false);
+              }}
             />
           )}
 
@@ -261,6 +319,9 @@ export function RepairView() {
         </>
       )}
 
+      {mode === 'blitz' ? (
+        <BlitzDrillPanel pool={pool} onExit={() => setMode('type')} />
+      ) : (
       <div className={`glass hud-corners rounded-2xl p-4 sm:p-6 flex flex-col gap-4 ${commuteFullscreen ? 'flex-1 min-h-0 overflow-y-auto' : ''}`}>
         {!current ? (
           <div className="py-10 text-center space-y-3 my-auto">
@@ -282,11 +343,24 @@ export function RepairView() {
                       {dueBadge.label}
                     </span>
                   )}
+                  {cmdCheck.commandWord && (
+                    <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono border bg-amber-500/15 border-amber-400/45 text-amber-200">
+                      CMD: {cmdCheck.commandWord}
+                    </span>
+                  )}
                 </div>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-white break-words">{current.title}</h2>
               </div>
               {!commuteFullscreen && (
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={askHertaWhy}
+                    title="Ask Herta why you dropped marks (H)"
+                    className="btn !text-cyan-200 !border-cyan-500/35 cursor-pointer"
+                  >
+                    ? Why (H)
+                  </button>
                   <button
                     type="button"
                     onClick={() => diffActions.pinForDiff(current.id)}
@@ -302,7 +376,38 @@ export function RepairView() {
 
             {!revealed ? (
               <div className={`space-y-4 ${commuteFullscreen ? 'flex-1 flex flex-col' : ''}`}>
-                {mode === 'flash' ? (
+                {mode === 'cloze' ? (
+                  <div className="p-5 rounded-xl bg-void border border-violet-500/40 space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                      <span className="text-cyan-300 font-bold">
+                        {clozeData.hasExplicitCloze ? 'Cloze Keyword Drill ({{...}})' : 'Auto-Masked Keyword Drill'}
+                      </span>
+                      <span className="text-slate-400">Tap blank or press Space</span>
+                    </div>
+                    <div className="text-sm sm:text-base font-mono leading-loose text-slate-100 flex flex-wrap items-center gap-1">
+                      {clozeData.segments.length === 0 ? (
+                        <span className="text-slate-400">{current.examSpec || 'No Exam Spec text.'}</span>
+                      ) : clozeData.segments.map((seg, i) => (
+                        seg.type === 'cloze' ? (
+                          <button
+                            key={`cz-${seg.index}-${i}`}
+                            type="button"
+                            onClick={() => setRevealedCloze((prev) => ({ ...prev, [seg.index]: !prev[seg.index] }))}
+                            className={`px-2 py-0.5 rounded-md border text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                              revealedCloze[seg.index]
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : 'bg-violet-950/80 border-violet-400/60 text-violet-300 hover:border-cyan-300'
+                            }`}
+                          >
+                            {revealedCloze[seg.index] ? seg.value : `[ ${'?'.repeat(Math.min(8, Math.max(3, seg.value.length)))} ]`}
+                          </button>
+                        ) : (
+                          <span key={`tx-${i}`}>{seg.value}</span>
+                        )
+                      ))}
+                    </div>
+                  </div>
+                ) : mode === 'flash' ? (
                   <div
                     role="button"
                     tabIndex={0}
@@ -341,7 +446,7 @@ export function RepairView() {
                     )}
 
                     <div className="text-[11px] font-mono text-cyan-300/90 mt-2">
-                      Tap anywhere on card to reveal spec ↓
+                      Tap anywhere on card or press Space to reveal ↓
                     </div>
                   </div>
                 ) : (
@@ -372,9 +477,9 @@ export function RepairView() {
                         placeholder="Type the formula, units, definition, or steps from blank memory... ($LaTeX$ supported)"
                         className="input-hud font-mono"
                       />
-                      {lintResult.warnings.length > 0 && (
+                      {(lintResult.warnings.length > 0 || cmdCheck.warnings.length > 0) && (
                         <div className="flex flex-wrap gap-1.5 pt-0.5" aria-live="polite">
-                          {lintResult.warnings.map((w, i) => (
+                          {[...cmdCheck.warnings, ...lintResult.warnings].map((w, i) => (
                             <span
                               key={`${w.code}-${i}`}
                               title={w.detail}
@@ -432,7 +537,28 @@ export function RepairView() {
                   )}
                 </div>
 
-                <div className="space-y-1.5 pt-1 shrink-0 pb-[env(safe-area-inset-bottom)]">
+                <div className="space-y-2 pt-1 shrink-0 pb-[env(safe-area-inset-bottom)]">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono">
+                    <span className="text-slate-500">Optional miss tag:</span>
+                    {['Careless', 'Forgotten', 'Unlearned'].map((tag) => {
+                      const active = errorTag === tag;
+                      const tone = tag === 'Careless'
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                        : tag === 'Forgotten'
+                          ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                          : 'bg-rose-500/20 border-rose-400/60 text-rose-200';
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setErrorTag((prev) => (prev === tag ? null : tag))}
+                          className={`px-2 py-0.5 rounded-lg border cursor-pointer transition-colors ${active ? tone : 'bg-void border-slate-800 text-slate-400 hover:text-slate-200'}`}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {ratingButtons.map((btn) => (
                       <button
@@ -451,9 +577,17 @@ export function RepairView() {
                 </div>
               </div>
             )}
+
+            <div className="hidden sm:flex items-center justify-center gap-3 text-[9px] font-mono text-slate-500 pt-1 border-t border-slate-800/70">
+              <span><kbd className="px-1 rounded bg-abyss border border-slate-700">Space</kbd> Flip / Cloze</span>
+              <span><kbd className="px-1 rounded bg-abyss border border-slate-700">1–4</kbd> SM-2 Grade</span>
+              <span><kbd className="px-1 rounded bg-abyss border border-slate-700">D</kbd> Scratchpad</span>
+              <span><kbd className="px-1 rounded bg-abyss border border-slate-700">H</kbd> Ask Herta Why</span>
+            </div>
           </>
         )}
       </div>
+      )}
 
       {!commuteFullscreen && <DecayForecastChart compact />}
     </div>
