@@ -31,6 +31,7 @@ import {
   disconnectGoogleCalendar,
 } from '../../services/googleCalendar.js';
 import { ESP32_S3_LED_REFERENCE } from '../../lib/deckBridge.js';
+import { SystemHealthTab, FullBackupTab } from './HealthAndBackupTabs.jsx';
 
 const OPENAI_URL_PRESETS = [
   { label: 'OpenAI', url: 'https://api.openai.com/v1' },
@@ -275,6 +276,12 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
           </button>
           <button type="button" onClick={() => setTab('deck')} className={`flex-1 min-w-20 py-1.5 px-2 rounded-lg text-[11px] font-mono cursor-pointer ${tab === 'deck' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
             🖥 Deck
+          </button>
+          <button type="button" onClick={() => setTab('health')} className={`flex-1 min-w-20 py-1.5 px-2 rounded-lg text-[11px] font-mono cursor-pointer ${tab === 'health' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            🩺 Health
+          </button>
+          <button type="button" onClick={() => setTab('backup')} className={`flex-1 min-w-20 py-1.5 px-2 rounded-lg text-[11px] font-mono cursor-pointer ${tab === 'backup' ? 'chip-active border' : 'text-slate-400 border border-transparent'}`}>
+            💾 Backup
           </button>
         </div>
 
@@ -833,6 +840,9 @@ export function SettingsModal({ onTestGemini, onTestOpenAi, onTestAnthropic, onL
             </div>
           </div>
         )}
+
+        {tab === 'health' && <SystemHealthTab />}
+        {tab === 'backup' && <FullBackupTab />}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
           <button type="button" onClick={() => vaultActions.setModal(null)} className="btn cursor-pointer">Cancel</button>
