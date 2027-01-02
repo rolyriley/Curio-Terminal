@@ -7,6 +7,7 @@ import { COLOR_STYLES, getLevelFromXP, getRankName } from '../lib/constants.js';
 import { playSFX, setAudioEnabled } from '../lib/audio.js';
 import { computeSm2Review, formatIntervalLabel } from '../lib/sm2.js';
 import { computeSmoothedSchedule } from '../lib/decayForecast.js';
+import { reviewLogActions } from './reviewLogStore.js';
 
 export const vaultStore = createStore({
   sectors: [],
@@ -297,11 +298,19 @@ export const vaultActions = {
 
   attachModelToCurio: (curioId, modelRef) => vaultActions.updateCurio(curioId, { modelRef: modelRef || null }),
 
-  gradeRepair(id, rating) {
+  gradeRepair(id, rating, opts = {}) {
     const c = get().curios.find((x) => x.id === id);
     if (!c) return;
     const combo = get().repairCombo;
     const sched = computeSm2Review(c, rating);
+    const sec = get().sectors.find((s) => s.id === c.sectorId);
+    reviewLogActions.record({
+      curioId: c.id,
+      rating: sched.rating,
+      errorTag: opts?.errorTag || null,
+      subject: sec?.name || 'General',
+      chapter: c.tags?.[0] || c.title,
+    });
     const patch = {
       status: sched.status,
       streak: sched.streak,

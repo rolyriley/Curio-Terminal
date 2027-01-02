@@ -50,6 +50,7 @@ export function RepairView() {
   const [revealedCloze, setRevealedCloze] = useState({});
   const [hintShown, setHintShown] = useState(false);
   const [draft, setDraft] = useState('');
+  const [errorTag, setErrorTag] = useState(null);
 
   const drillAll = useMemo(() => curios.filter((c) => c.drillable !== false), [curios]);
   const pool = useMemo(
@@ -75,6 +76,7 @@ export function RepairView() {
     setRevealedCloze({});
     setHintShown(false);
     setDraft('');
+    setErrorTag(null);
   };
 
   useEffect(() => {
@@ -98,7 +100,7 @@ export function RepairView() {
 
   const handleGrade = (rating) => {
     if (!current) return;
-    vaultActions.gradeRepair(current.id, rating);
+    vaultActions.gradeRepair(current.id, rating, { errorTag });
     pickNext(true);
   };
 
@@ -535,7 +537,28 @@ export function RepairView() {
                   )}
                 </div>
 
-                <div className="space-y-1.5 pt-1 shrink-0 pb-[env(safe-area-inset-bottom)]">
+                <div className="space-y-2 pt-1 shrink-0 pb-[env(safe-area-inset-bottom)]">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono">
+                    <span className="text-slate-500">Optional miss tag:</span>
+                    {['Careless', 'Forgotten', 'Unlearned'].map((tag) => {
+                      const active = errorTag === tag;
+                      const tone = tag === 'Careless'
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                        : tag === 'Forgotten'
+                          ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                          : 'bg-rose-500/20 border-rose-400/60 text-rose-200';
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setErrorTag((prev) => (prev === tag ? null : tag))}
+                          className={`px-2 py-0.5 rounded-lg border cursor-pointer transition-colors ${active ? tone : 'bg-void border-slate-800 text-slate-400 hover:text-slate-200'}`}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {ratingButtons.map((btn) => (
                       <button

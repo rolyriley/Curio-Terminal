@@ -9,6 +9,7 @@ import { ForgeView } from '../forge/ForgeView.jsx';
 import { HubView } from '../hub/HubView.jsx';
 import { HologramLabView } from '../lab/HologramLabView.jsx';
 import { TelemetryView } from '../telemetry/TelemetryView.jsx';
+import { AnalyticsView } from '../analytics/AnalyticsView.jsx';
 import { labStore, labActions } from '../../store/labStore.js';
 import { isCurioDue } from '../../lib/sm2.js';
 
@@ -22,6 +23,7 @@ const OPS_TABS = [
   { id: 'vault', label: 'Vault', icon: '◈' },
   { id: 'repair', label: 'Repair', icon: '⚡' },
   { id: 'forge', label: 'Forge', icon: '+' },
+  { id: 'analytics', label: 'Analytics', icon: '📊' },
   { id: 'hub', label: 'Hub', icon: '⚙' },
 ];
 
@@ -84,6 +86,22 @@ export function CenterStage() {
               🔩 Parts Bin
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal('formulas')}
+            title="Formula Drawer & Periodic Table (Alt+F)"
+            className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-violet-500/25 text-violet-200 hover:bg-violet-500/10 shrink-0 cursor-pointer"
+          >
+            ∑ Formulas
+          </button>
+          <button
+            type="button"
+            onClick={() => vaultActions.setModal('calculator')}
+            title="Scientific Calculator, Base Converter & Logic Gates (Alt+C)"
+            className="px-2 py-1.5 rounded-lg text-[11px] font-mono border border-emerald-500/25 text-emerald-200 hover:bg-emerald-500/10 shrink-0 cursor-pointer"
+          >
+            🧮 Calc
+          </button>
         </div>
         <div className="h-4 w-px bg-slate-800 shrink-0" />
         <div className="flex items-center gap-1 shrink-0">
@@ -101,6 +119,7 @@ export function CenterStage() {
         {effectiveTab === 'vault' && <VaultView />}
         {effectiveTab === 'repair' && <RepairView />}
         {effectiveTab === 'forge' && <ForgeView savedModels={savedModels} />}
+        {effectiveTab === 'analytics' && <AnalyticsView />}
         {effectiveTab === 'hub' && <HubView />}
       </div>
 
